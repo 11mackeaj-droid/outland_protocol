@@ -1,15 +1,5 @@
 import { raidForecast } from "../lib/gameLogic";
 
-type Props = {
-  minutes: number;
-  defense: number;
-  speed: number;
-  setSpeed: (speed: number) => void;
-  ready: boolean;
-  materials: number;
-  brace: () => void;
-};
-
 function Skyline({ minutes }: { minutes: number }) {
   const hour = (minutes / 60) % 24;
   const night = hour < 5 || hour >= 20;
@@ -40,36 +30,16 @@ function Skyline({ minutes }: { minutes: number }) {
   );
 }
 
-export default function Perimeter({ minutes, defense, speed, setSpeed, ready, materials, brace }: Props) {
-  const { remaining, day, power, chance } = raidForecast(minutes, defense);
-  const color = chance < 40 ? "bg-red-400" : chance < 75 ? "bg-amber-300" : "bg-emerald-300";
-  return (
-    <section aria-label="Night watch" className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 md:flex">
-      <div className="relative isolate flex-1 overflow-hidden">
-        <Skyline minutes={minutes} />
-        <div className="relative bg-gradient-to-r from-[#071015] via-[#071015]/90 to-transparent p-4">
-          <h2 className="font-mono text-xs tracking-widest text-amber-200">DAY {day} / 22:00</h2>
-          <p className="mt-1 text-xl font-bold tabular-nums">Raid in {Math.floor(remaining / 60)}h {remaining % 60}m</p>
-          <p className="text-sm text-zinc-200">Power {power} · {chance}% to repel</p>
-          <div className="mt-2 h-1.5 w-44 overflow-hidden rounded bg-white/20">
-            <div className={`h-full ${color}`} style={{ width: chance + "%" }} />
-          </div>
-        </div>
-      </div>
-      <div className="grid gap-2 p-3 md:w-80">
-        <div className="flex gap-1">
-          {[0, 1, 2, 4].map(rate => (
-            <button key={rate} aria-pressed={speed === rate} onClick={() => setSpeed(rate)}
-              className="flex-1 rounded-lg bg-zinc-900 py-2 text-sm font-bold aria-pressed:bg-amber-300 aria-pressed:text-black">
-              {rate ? rate + "×" : speed ? "Pause" : "Paused"}
-            </button>
-          ))}
-        </div>
-        <button onClick={brace} disabled={ready || materials < 8}
-          className="rounded-lg border border-amber-300/40 p-2 text-sm font-semibold text-amber-200 disabled:border-zinc-800 disabled:text-zinc-400">
-          {ready ? "Barricade ready · +12 until raid" : "Barricade · +12 next raid · 8 mats"}
-        </button>
-      </div>
-    </section>
-  );
+export default function Perimeter({ minutes, defense, wall, open }: {
+  minutes: number; defense: number; wall: number; open: () => void;
+}) {
+  const { remaining, chance } = raidForecast(minutes, defense);
+  return <button onClick={open} className="relative isolate block w-full overflow-hidden rounded-xl text-left ring-1 ring-white/10 hover:ring-amber-300">
+    <Skyline minutes={minutes} />
+    <div className="relative bg-gradient-to-r from-[#071015] via-[#071015]/65 to-transparent p-3 sm:p-5">
+      <h2 className="text-lg font-bold">Raid in {Math.floor(remaining / 60)}h {remaining % 60}m</h2>
+      <p className="text-sm text-zinc-200">{chance}% to repel &middot; Wall {wall}%</p>
+      <span className="mt-1 block text-xs font-semibold text-amber-200">Manage defense &rarr;</span>
+    </div>
+  </button>;
 }

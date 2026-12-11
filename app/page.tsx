@@ -5,7 +5,7 @@ import Perimeter from "../components/Perimeter";
 import { autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
 import { getActiveSlotWorker, specialtyBonus } from "../lib/gameLogic";
 import BaseStatus from "../components/BaseStatus";
-import BottomNav, { type MainTab } from "../components/BottomNav";
+import BottomNav, { type Panel, type MainTab } from "../components/BottomNav";
 import BuildModal from "../components/BuildModal";
 import EventLog from "../components/EventLog";
 import EventToasts, { type ToastMessage, type ToastType } from "../components/EventToasts";
@@ -57,8 +57,7 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   const [unlocked, setUnlocked] = useState<string[]>(save?.unlocked ?? []);
   const [saveError, setSaveError] = useState(blocked);
   const [activeTab, setActiveTab] = useState<MainTab>("shelter");
-  const [survivorDrawerOpen, setSurvivorDrawerOpen] = useState(false);
-  const [logDrawerOpen, setLogDrawerOpen] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null);
   const [slots, setSlots] = useState<Slot[]>(save?.slots ?? initialSlots);
   const [survivors, setSurvivors] = useState(save?.survivors ?? initialSurvivors);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
@@ -329,9 +328,35 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   }
 
   return (
-    <main className="h-dvh overflow-hidden bg-[#07090c] text-zinc-100">
-      {activeTab === "shelter" && <div className="h-dvh overflow-y-auto px-3 pb-[calc(env(safe-area-inset-bottom)+6.8rem)] pt-[calc(env(safe-area-inset-top)+0.75rem)] sm:px-4"><div className="mx-auto max-w-7xl space-y-4"><TopBar day={day} time={time} threat={threat} defense={defense} wallIntegrity={wallIntegrity} resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} /><Perimeter minutes={minutes} defense={defense} speed={speed} setSpeed={setSpeed} ready={barricade} materials={resources.materials} brace={braceWall} />
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-950 p-3">
+    <main className="flex h-dvh flex-col bg-[#090f12] text-zinc-100">
+      <header className="mx-auto flex w-full max-w-3xl items-center justify-between px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.6rem)]">
+        <div>
+          <h1 className="text-[10px] font-bold uppercase tracking-[.2em] text-amber-200">Outland Protocol</h1>
+          <p className="font-bold tabular-nums">Day {day} &middot; {time}</p>
+        </div>
+        <div className="flex gap-1">
+          {[0,1,2,4].map(rate => <button key={rate} aria-pressed={speed === rate}
+            className="min-h-10 min-w-9 rounded-lg px-2 text-xs font-bold text-zinc-300 hover:bg-white/10 aria-pressed:bg-amber-300 aria-pressed:text-black"
+            onClick={() => setSpeed(rate)}>{rate ? rate + "×" : speed ? "Pause" : "Paused"}</button>)}
+        </div>
+      </header>
+      {saveError && <p className="text-center text-xs text-red-300">Autosave unavailable</p>}
+      {activeTab === "shelter" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-3xl space-y-3 px-3 pb-4">
+            <TopBar compact={() => setPanel("Supplies")} resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} />
+            <Perimeter minutes={minutes} defense={defense} wall={wallIntegrity} open={() => setPanel("Defense")} />
+            <ShelterView speed={speed} slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} threat={threat} wallIntegrity={wallIntegrity} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase} />
+          </div>
+        </div>
+      ) : <div className="relative min-h-0 flex-1"><MapView survivors={survivors} missions={missions} availableMissions={availableMissions} currentMinute={minutes} onStartMission={startMission} /></div>}
+      <BottomNav activeTab={activeTab} onTabChange={setActiveTab} open={setPanel} />
+      <EventToasts toasts={toasts} />
+      <SideDrawer title={panel ?? ""} open={!!panel} onClose={() => setPanel(null)}>
+        {panel === "Menu" && <div className="space-y-4">
+          <button className="action" onClick={() => setPanel("Log")}>Event log</button>
+          <button className="action" onClick={() => setPanel("Supplies")}>Supply details</button>
+          <button className="action" onClick={() => setPanel("Defense")}>Manage defense</button>
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className={saveError ? "text-red-300" : "text-zinc-400"}>{saveError ? "Autosave unavailable" : "Autosave on this device"}{!speed && " / Paused"}</span>
             <div className="flex gap-2">
@@ -339,10 +364,11 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
               <button className="rounded-lg bg-zinc-800 p-2" onClick={() => checkpoint(true)}>Load checkpoint</button>
             </div>
           </div>
-          <details className="mt-2 border-t border-zinc-800 pt-2">
-            <summary className="cursor-pointer font-bold text-teal-200">Research &middot; {research} RP &middot; +{hourly}/hour &middot; {unlocked.length}/{projects.length}</summary>
+        </div>}
+        {panel === "Research" && <>
+            <h3 className="font-bold text-teal-200">Research &middot; {research} RP &middot; +{hourly}/hour &middot; {unlocked.length}/{projects.length}</h3>
             <p className="my-3 text-sm text-zinc-400">Earn one point each game hour. Staff a Radio Room for one extra point per room level.</p>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-2 ">
               {projects.map(project => {
                 const done = unlocked.includes(project.id);
                 const locked = project.requires && !unlocked.includes(project.requires);
@@ -354,15 +380,13 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
                 </button>;
               })}
             </div>
-          </details>
-        </section>
-        <ShelterView speed={speed} slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} threat={threat} wallIntegrity={wallIntegrity} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase} /><BaseStatus survivors={survivors} resourceRates={resourceRates} defense={defense} wallIntegrity={wallIntegrity} resources={resources} baseLevel={baseLevel} basePath={basePath} onRepairWall={repairWall} /></div></div>}
-      {activeTab === "map" && <div className="fixed inset-x-0 top-0 bottom-[calc(env(safe-area-inset-bottom)+5.4rem)] z-10 bg-[#07090c]"><MapView survivors={survivors} missions={missions} availableMissions={availableMissions} currentMinute={minutes} onStartMission={startMission} /></div>}
-      <EventToasts toasts={toasts} />
-      <SideDrawer title="Survivors" open={survivorDrawerOpen} onClose={() => setSurvivorDrawerOpen(false)}><SurvivorPanel survivors={survivors} /></SideDrawer>
-      <SideDrawer title="Event Log" open={logDrawerOpen} onClose={() => setLogDrawerOpen(false)}><EventLog log={log} farmingCount={farmingCount} guardCount={guardCount} medicalCount={medicalCount} engineeringCount={engineeringCount} /></SideDrawer>
+        </>}
+        {panel === "Defense" && <BaseStatus minutes={minutes} defense={defense} wallIntegrity={wallIntegrity} materials={resources.materials} ready={barricade} brace={braceWall} onRepairWall={repairWall} />}
+        {panel === "Supplies" && <TopBar resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} />}
+        {panel === "People" && <SurvivorPanel survivors={survivors} />}
+        {panel === "Log" && <EventLog log={log} farmingCount={farmingCount} guardCount={guardCount} medicalCount={medicalCount} engineeringCount={engineeringCount} />}
+      </SideDrawer>
       <BuildModal unlocked={unlocked} selectedSlot={selectedSlot} resources={resources} onClose={() => setSelectedSlot(null)} onBuild={buildInSlot} />
-      <BottomNav activeTab={activeTab} onTabChange={setActiveTab} onOpenSurvivors={() => setSurvivorDrawerOpen(true)} onOpenLog={() => setLogDrawerOpen(true)} />
     </main>
   );
 }

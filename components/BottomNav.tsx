@@ -1,34 +1,27 @@
 export type MainTab = "shelter" | "map";
+export type Panel = "People" | "Research" | "Menu" | "Log" | "Defense" | "Supplies";
 
-type Props = {
-  activeTab: MainTab;
-  onTabChange: (tab: MainTab) => void;
-  onOpenSurvivors: () => void;
-  onOpenLog: () => void;
-};
+const tabs = [
+  ["shelter", "Shelter", "M3 11L12 3L21 11V21H15V14H9V21H3Z"],
+  ["map", "Map", "M3 6L9 3L15 6L21 3V18L15 21L9 18L3 21ZM9 3V18M15 6V21"],
+  ["People", "People", "M15 21V18Q15 14 9 14T3 18V21M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M17 4Q23 7 17 11M18 15Q22 16 21 21"],
+  ["Research", "Research", "M8 3H16M10 3V10L3 21H21L14 10V3M7 15H17"],
+  ["Menu", "Menu", "M3 6H21M3 12H21M3 18H21"],
+] as const;
 
-const tabs: { id: MainTab; label: string; icon: string }[] = [
-  { id: "shelter", label: "Shelter", icon: "⌂" },
-  { id: "map", label: "Map", icon: "◎" },
-];
-
-export default function BottomNav({ activeTab, onTabChange, onOpenSurvivors, onOpenLog }: Props) {
-  return (
-    <nav className="fixed bottom-0 left-0 right-0 z-[90] border-t border-zinc-800 bg-zinc-950/95 px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2 backdrop-blur">
-      <div className="mx-auto grid max-w-md grid-cols-4 gap-2">
-        {tabs.map((tab) => (
-          <button key={tab.id} onClick={() => onTabChange(tab.id)} className={`min-h-14 rounded-xl px-2 py-2 text-xs font-semibold ${activeTab === tab.id ? "bg-amber-500 text-black" : "bg-zinc-900 text-zinc-300"}`}>
-            <span className="block text-lg leading-none">{tab.icon}</span>
-            <span className="mt-1 block">{tab.label}</span>
-          </button>
-        ))}
-        <button onClick={onOpenSurvivors} className="min-h-14 rounded-xl bg-zinc-900 px-2 py-2 text-xs font-semibold text-zinc-300">
-          <span className="block text-lg leading-none">●</span><span className="mt-1 block">People</span>
+export default function BottomNav({ activeTab, onTabChange, open }: {
+  activeTab: MainTab; onTabChange: (tab: MainTab) => void; open: (panel: Panel) => void;
+}) {
+  return <nav className="border-t border-white/10 bg-[#101619] pb-[env(safe-area-inset-bottom)]">
+    <div className="mx-auto grid max-w-xl grid-cols-5">
+      {tabs.map(([id, label, path]) => (
+        <button key={id} aria-current={activeTab === id ? "page" : undefined}
+          onClick={() => id === "shelter" || id === "map" ? onTabChange(id) : open(id)}
+          className="flex flex-col items-center gap-1 py-3 text-[11px] font-semibold text-zinc-400 hover:text-white aria-[current=page]:text-amber-300">
+          <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><path d={path}/></svg>
+          {label}
         </button>
-        <button onClick={onOpenLog} className="min-h-14 rounded-xl bg-zinc-900 px-2 py-2 text-xs font-semibold text-zinc-300">
-          <span className="block text-lg leading-none">≡</span><span className="mt-1 block">Log</span>
-        </button>
-      </div>
-    </nav>
-  );
+      ))}
+    </div>
+  </nav>;
 }
