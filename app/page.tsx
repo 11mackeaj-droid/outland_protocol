@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import Perimeter from "../components/Perimeter";
+import { autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
+import { getActiveSlotWorker, specialtyBonus } from "../lib/gameLogic";
 import BaseStatus from "../components/BaseStatus";
 import BottomNav, { type MainTab } from "../components/BottomNav";
 import BuildModal from "../components/BuildModal";
@@ -12,7 +15,7 @@ import SideDrawer from "../components/SideDrawer";
 import SurvivorPanel from "../components/SurvivorPanel";
 import TopBar from "../components/TopBar";
 import { initialSlots, initialSurvivors, scavengeLocations, startingResources } from "../lib/gameData";
-import { calculateDefense, calculateRoomProduction, canAfford, canAffordBuilding, clampResources, formatGameTime, getBaseUpgradeCost, getBuildingUpgradeCost, getStorageCaps, getThreat, payBuildingCost, payCost, resolveNightAttack } from "../lib/gameLogic";
+import { calculateDefense, calculateRoomProduction, canAfford, canAffordBuilding, clampResources, formatGameTime, getBaseUpgradeCost, getBuildingUpgradeCost, getStorageCaps, getThreat, payBuildingCost, payCost, raidForecast, resolveNightAttack } from "../lib/gameLogic";
 import type { Assignment, BasePath, Building, MapMission, Mission, ResourceKey, ResourceMap, ScavengeLocation, Slot } from "../lib/types";
 
 function generateMapMissions(currentMinute: number): MapMission[] {
@@ -25,46 +28,105 @@ function generateMapMissions(currentMinute: number): MapMission[] {
 }
 
 function assignmentForBuilding(buildingName?: string): Assignment {
-  if (buildingName === "Garden" || buildingName === "Water Collector") return "Farming";
+  if (buildingName === "Greenhouse" || buildingName === "Garden" || buildingName === "Water Collector") return "Farming";
   if (buildingName === "Watchtower" || buildingName === "Training Yard") return "Guard Duty";
   if (buildingName === "Infirmary") return "Medical";
-  if (buildingName === "Workshop" || buildingName === "Generator" || buildingName === "Radio Room") return "Engineering";
+  if (buildingName === "Recycling Plant" || buildingName === "Workshop" || buildingName === "Generator" || buildingName === "Radio Room") return "Engineering";
   if (buildingName === "Sleeping Quarters") return "Resting";
   return "Unassigned";
 }
 
 export default function Home() {
+  const [session, setSession] = useState<{ save: Campaign | null; blocked: boolean; id: number }>();
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        setSession({ save: readCampaign(autoKey), blocked: false, id: 0 });
+      } catch {
+        setSession({ save: null, blocked: true, id: 0 });
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!session) return <main className="p-6">Opening shelter...</main>;
+  return <Game key={session.id} {...session} restore={save => setSession({ save, blocked: false, id: session.id + 1 })} />;
+}
+
+function Game({ save, blocked, restore }: { save: Campaign | null; blocked: boolean; restore: (save: Campaign) => void }) {
+  const [research, setResearch] = useState(save?.research ?? 0);
+  const [unlocked, setUnlocked] = useState<string[]>(save?.unlocked ?? []);
+  const [saveError, setSaveError] = useState(blocked);
   const [activeTab, setActiveTab] = useState<MainTab>("shelter");
   const [survivorDrawerOpen, setSurvivorDrawerOpen] = useState(false);
   const [logDrawerOpen, setLogDrawerOpen] = useState(false);
-  const [slots, setSlots] = useState<Slot[]>(initialSlots);
-  const [survivors, setSurvivors] = useState(initialSurvivors);
+  const [slots, setSlots] = useState<Slot[]>(save?.slots ?? initialSlots);
+  const [survivors, setSurvivors] = useState(save?.survivors ?? initialSurvivors);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
-  const [minutes, setMinutes] = useState(8 * 60);
-  const [missions, setMissions] = useState<Mission[]>([]);
-  const [lastAttackDay, setLastAttackDay] = useState(0);
-  const [wallIntegrity, setWallIntegrity] = useState(100);
+  const [minutes, setMinutes] = useState(save?.minutes ?? 8 * 60);
+  const [missions, setMissions] = useState<Mission[]>(save?.missions ?? []);
+  const [speed, setSpeed] = useState(save ? 0 : 1);
+  const [barricade, setBarricade] = useState(save?.barricade ?? false);
+  const [wallIntegrity, setWallIntegrity] = useState(save?.wallIntegrity ?? 100);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [baseLevel, setBaseLevel] = useState(1);
-  const [basePath, setBasePath] = useState<BasePath>("none");
-  const [resources, setResources] = useState<ResourceMap>(startingResources);
-  const [availableMissions, setAvailableMissions] = useState<MapMission[]>(() => generateMapMissions(8 * 60));
-  const [log, setLog] = useState<string[]>(["08:00 — Outland Protocol activated.", "08:00 — Shelter systems running on emergency reserves."]);
+  const [baseLevel, setBaseLevel] = useState(save?.baseLevel ?? 1);
+  const [basePath, setBasePath] = useState<BasePath>(save?.basePath ?? "none");
+  const [resources, setResources] = useState<ResourceMap>(save?.resources ?? startingResources);
+  const [availableMissions, setAvailableMissions] = useState<MapMission[]>(() => save?.availableMissions ?? generateMapMissions(8 * 60));
+  const [log, setLog] = useState<string[]>(save?.log ?? ["08:00 — Outland Protocol activated.", "08:00 — Shelter systems running on emergency reserves."]);
+
+  const campaign = useMemo(() => ({
+    slots, survivors, minutes, missions, barricade, wallIntegrity, baseLevel, basePath,
+    resources, availableMissions, log, research, unlocked,
+  }), [slots, survivors, minutes, missions, barricade, wallIntegrity, baseLevel, basePath,
+    resources, availableMissions, log, research, unlocked]);
+
+  useEffect(() => {
+    if (blocked) return;
+    try {
+      localStorage.setItem(autoKey, JSON.stringify(campaign));
+    } catch {
+      queueMicrotask(() => setSaveError(true));
+    }
+  }, [campaign, blocked]);
+
+  function checkpoint(load: boolean) {
+    try {
+      if (load) {
+        const saved = readCampaign(checkpointKey);
+        if (!saved) return pushToast("No checkpoint yet.", "warning");
+        if (window.confirm("Replace current progress with the saved checkpoint?")) restore(saved);
+      } else {
+        if (localStorage.getItem(checkpointKey) && !window.confirm("Overwrite your checkpoint?")) return;
+        localStorage.setItem(checkpointKey, JSON.stringify(campaign));
+        pushToast("Checkpoint saved on this device.", "success");
+      }
+    } catch {
+      pushToast("Checkpoint unavailable. Check browser storage.", "danger");
+    }
+  }
+
+  const hourly = 1 + slots.reduce((sum, slot) => sum + (slot.building?.name === "Radio Room" && getActiveSlotWorker(slot, survivors) ? slot.building.level : 0), 0);
+  function study(project: typeof projects[number]) {
+    if (unlocked.includes(project.id) || research < project.cost || (project.requires && !unlocked.includes(project.requires))) return;
+    setResearch(points => points - project.cost);
+    setUnlocked(prev => [...prev, project.id]);
+    addEvent(time + " - Research complete: " + project.name, "success");
+  }
 
   const { day, hour, time } = formatGameTime(minutes);
   const threat = getThreat(hour);
   const storageCaps = useMemo(() => getStorageCaps(slots, baseLevel), [slots, baseLevel]);
   const roomProduction = useMemo(() => calculateRoomProduction(slots, survivors, basePath), [slots, survivors, basePath]);
-  const defense = useMemo(() => calculateDefense(survivors, slots, basePath, baseLevel, wallIntegrity), [survivors, slots, basePath, baseLevel, wallIntegrity]);
-  const resourceRates = useMemo<ResourceMap>(() => ({ food: roomProduction.food - survivors.length * 0.15, materials: roomProduction.materials, ammo: roomProduction.ammo, fuel: roomProduction.fuel, medicine: roomProduction.medicine }), [roomProduction, survivors.length]);
+  const defense = (unlocked.includes("steel") ? 6 : 0) + (barricade ? 12 : 0) + useMemo(() => calculateDefense(survivors, slots, basePath, baseLevel, wallIntegrity), [survivors, slots, basePath, baseLevel, wallIntegrity]);
+  const resourceRates = useMemo<ResourceMap>(() => ({ food: roomProduction.food * (unlocked.includes("hydro") ? 1.25 : 1) - survivors.length * 0.15, materials: roomProduction.materials * (unlocked.includes("mill") ? 1.4 : 1), ammo: roomProduction.ammo, fuel: roomProduction.fuel, medicine: roomProduction.medicine }), [roomProduction, survivors.length, unlocked]);
 
-  const farmingCount = slots.filter((slot) => ["Garden", "Water Collector"].includes(slot.building?.name ?? "") && slot.assignedSurvivorId).length;
+  const farmingCount = slots.filter((slot) => ["Greenhouse", "Garden", "Water Collector"].includes(slot.building?.name ?? "") && slot.assignedSurvivorId).length;
   const guardCount = slots.filter((slot) => ["Watchtower", "Training Yard"].includes(slot.building?.name ?? "") && slot.assignedSurvivorId).length;
   const medicalCount = slots.filter((slot) => slot.building?.name === "Infirmary" && slot.assignedSurvivorId).length;
-  const engineeringCount = slots.filter((slot) => ["Workshop", "Generator", "Radio Room"].includes(slot.building?.name ?? "") && slot.assignedSurvivorId).length;
+  const engineeringCount = slots.filter((slot) => ["Recycling Plant", "Workshop", "Generator", "Radio Room"].includes(slot.building?.name ?? "") && slot.assignedSurvivorId).length;
 
   function pushToast(message: string, type: ToastType = "info") {
-    const id = `${Date.now()}-${Math.random()}`;
+    const id = crypto.randomUUID();
     setToasts((prev) => [{ id, message, type }, ...prev].slice(0, 5));
     window.setTimeout(() => setToasts((prev) => prev.filter((toast) => toast.id !== id)), 4500);
   }
@@ -74,115 +136,132 @@ export default function Home() {
     pushToast(message, type);
   }
 
-  function destroyRandomBuildingAfterBreach(eventTime: string) {
+  function destroyRandomBuildingAfterBreach(eventTime: string, roll: () => number) {
     const destroyableSlots = slots.filter((slot) => slot.type !== "permanent" && slot.building);
     if (destroyableSlots.length === 0) {
       addEvent(`${eventTime} — The wall was breached, but there were no facilities left to destroy.`, "danger");
       return;
     }
-    const destroyedSlot = destroyableSlots[Math.floor(Math.random() * destroyableSlots.length)];
+    const destroyedSlot = destroyableSlots[Math.floor(roll() * destroyableSlots.length)];
+    setSurvivors(prev => prev.map(person => person.id === destroyedSlot.assignedSurvivorId
+      ? { ...person, assignment: "Unassigned" } : person));
     setSlots((prev) => prev.map((slot) => slot.id === destroyedSlot.id ? { ...slot, building: null, assignedSurvivorId: null, patientSurvivorId: null } : slot));
     addEvent(`${eventTime} — BREACH! ${destroyedSlot.building?.name} was destroyed and must be rebuilt.`, "danger");
   }
 
-  function applyWallDamage(amount: number, eventTime: string) {
-    setWallIntegrity((prev) => {
-      const nextWall = Math.max(0, prev - amount);
-      if (nextWall <= 0) {
-        addEvent(`${eventTime} — Wall integrity collapsed. The shelter was breached.`, "danger");
-        destroyRandomBuildingAfterBreach(eventTime);
-        return 35;
-      }
-      addEvent(`${eventTime} — Wall took ${amount} damage. Integrity now ${Math.floor(nextWall)}/100.`, nextWall <= 25 ? "danger" : "warning");
-      return nextWall;
-    });
+  function applyWallDamage(amount: number, eventTime: string, roll: () => number) {
+    const next = Math.max(0, wallIntegrity - amount);
+    setWallIntegrity(next || 35);
+    if (!next) {
+      destroyRandomBuildingAfterBreach(eventTime, roll);
+      addEvent(eventTime + " - Wall collapsed. Emergency repairs restored 35 integrity.", "danger");
+    } else {
+      addEvent(eventTime + " - Wall lost " + amount + " integrity. " + next + "/100 left.", next <= 25 ? "danger" : "warning");
+    }
+  }
+
+  function braceWall() {
+    if (barricade || resources.materials < 8) return;
+    setResources(prev => payCost(prev, { materials: 8 }));
+    setBarricade(true);
+    addEvent(time + " - Barricade ready. +12 defense for the next raid.", "success");
   }
 
   function repairWall() {
     if (resources.materials < 10 || wallIntegrity >= 100) return;
     setResources((prev) => clampResources({ ...prev, materials: Math.max(0, prev.materials - 10) }, storageCaps));
     setWallIntegrity((prev) => Math.min(100, prev + 25));
-    addEvent(`${time} — Wall repaired by 25 integrity.`, "success");
+    addEvent(`${time} — Wall repaired by ${Math.min(25, 100 - wallIntegrity)} integrity.`, "success");
   }
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setMinutes((prevMinutes) => {
-        const nextMinutes = prevMinutes + 10;
-        const currentTime = formatGameTime(nextMinutes);
-        const currentThreat = getThreat(currentTime.hour);
+  const tick = useEffectEvent((roll: () => number) => {
+    const prevMinutes = minutes;
+    const nextMinutes = prevMinutes + 10;
+    const currentTime = formatGameTime(nextMinutes);
+    if (!currentTime.minute) setResearch(prev => prev + hourly);
+    const active = availableMissions.filter(m => m.expiresAtMinute > nextMinutes);
+    if (active.length < 3) setAvailableMissions(generateMapMissions(nextMinutes));
+    else if (active.length !== availableMissions.length) setAvailableMissions(active);
 
-        setAvailableMissions((prev) => {
-          const stillActive = prev.filter((mission) => mission.expiresAtMinute > nextMinutes);
-          return stillActive.length >= 3 ? stillActive : generateMapMissions(nextMinutes);
-        });
+    setResources((prev) => clampResources({ food: prev.food + resourceRates.food, materials: prev.materials + resourceRates.materials, ammo: prev.ammo + resourceRates.ammo, fuel: prev.fuel + resourceRates.fuel, medicine: prev.medicine + resourceRates.medicine }, storageCaps));
 
-        setResources((prev) => clampResources({ food: prev.food + resourceRates.food, materials: prev.materials + resourceRates.materials, ammo: prev.ammo + resourceRates.ammo, fuel: prev.fuel + resourceRates.fuel, medicine: prev.medicine + resourceRates.medicine }, storageCaps));
-
-        const completedMissions = missions.filter((mission) => mission.returnAtMinute > prevMinutes && mission.returnAtMinute <= nextMinutes);
-        if (completedMissions.length > 0) {
-          completedMissions.forEach((mission) => {
-            const failed = Math.random() < (mission.failureChance ?? 0);
-            const injured = Math.random() < (mission.injuryChance ?? 0);
-            if (!failed) {
-              setResources((prev) => {
-                const next = { ...prev };
-                Object.entries(mission.loot).forEach(([key, value]) => {
-                  const finalAmount = Math.max(1, Math.floor((value ?? 0) * (0.6 + Math.random() * 0.8)));
-                  next[key as ResourceKey] += finalAmount;
-                });
-                return clampResources(next, storageCaps);
-              });
-            }
-            setSurvivors((prev) => prev.map((survivor) => survivor.id !== mission.survivorId ? survivor : { ...survivor, assignment: "Unassigned", stamina: Math.max(0, survivor.stamina - (mission.risk === "High" ? 40 : mission.risk === "Medium" ? 28 : 18)), health: injured ? Math.max(15, survivor.health - 20) : survivor.health }));
-            addEvent(failed ? `${currentTime.time} — ${mission.survivorName} returned from ${mission.locationName} empty-handed.` : injured ? `${currentTime.time} — ${mission.survivorName} returned injured from ${mission.locationName}.` : `${currentTime.time} — ${mission.survivorName} returned from ${mission.locationName} with supplies.`, failed || injured ? "warning" : "success");
-          });
-          setMissions((prev) => prev.filter((mission) => !completedMissions.some((completed) => completed.id === mission.id)));
-        }
-
-        setSurvivors((prev) => prev.map((survivor) => {
-          if (survivor.assignment === "On Mission") return survivor;
-          const assignedSlot = slots.find((slot) => slot.assignedSurvivorId === survivor.id);
-          let staminaChange = survivor.assignment === "Unassigned" ? 0.8 : -0.15;
-          if (assignedSlot?.building?.name === "Garden") staminaChange = -0.3;
-          if (assignedSlot?.building?.name === "Workshop") staminaChange = -0.4;
-          if (assignedSlot?.building?.name === "Infirmary") staminaChange = -0.25;
-          if (assignedSlot?.building?.name === "Watchtower") staminaChange = -0.35;
-          if (assignedSlot?.building?.name === "Sleeping Quarters") staminaChange = 2.5;
-          return { ...survivor, stamina: Math.max(0, Math.min(100, survivor.stamina + staminaChange)) };
-        }));
-
-        setSurvivors((prevSurvivors) => prevSurvivors.map((survivor) => {
-          if (survivor.health >= 100) return survivor;
-          const infirmarySlot = slots.find((slot) => slot.building?.name === "Infirmary" && slot.patientSurvivorId === survivor.id);
-          if (!infirmarySlot) return survivor;
-          const hasWorker = !!infirmarySlot.assignedSurvivorId && infirmarySlot.assignedSurvivorId !== survivor.id;
-          const healingAmount = resources.medicine > 0 ? (hasWorker ? 2 : 1) : 0.1;
-          return { ...survivor, health: Math.min(100, survivor.health + healingAmount) };
-        }));
-
-        const attackWindow = currentThreat === "HIGH" && currentTime.hour === 22 && currentTime.day !== lastAttackDay;
-        if (attackWindow) {
-          setLastAttackDay(currentTime.day);
-          const attack = resolveNightAttack(defense);
-          const wallDamage = attack.success ? 5 + Math.floor(Math.random() * 8) : 18 + Math.floor(Math.random() * 18);
-          applyWallDamage(wallDamage, currentTime.time);
-          setResources((prev) => {
-            const ammoUsed = Math.min(prev.ammo, attack.success ? 2 : 4);
-            const next = { ...prev, ammo: Math.max(0, prev.ammo - ammoUsed) };
-            if (!attack.success) { next.food = Math.max(0, next.food - 6); next.materials = Math.max(0, next.materials - 5); }
-            addEvent(`${currentTime.time} — ${attack.message} Ammo used: ${ammoUsed}.${attack.success ? "" : " Lost food/materials and one survivor was injured."}`, attack.success ? "warning" : "danger");
+    const completedMissions = missions.filter((mission) => mission.returnAtMinute > prevMinutes && mission.returnAtMinute <= nextMinutes);
+    if (completedMissions.length > 0) {
+      completedMissions.forEach((mission) => {
+        const scout = survivors.find(person => person.id === mission.survivorId);
+        const bonus = scout ? specialtyBonus(scout, "Scavenger") : 0;
+        const failed = roll() < (mission.failureChance ?? 0);
+        const injured = roll() < (mission.injuryChance ?? 0);
+        if (!failed) {
+          const loot = Object.entries(mission.loot).map(([key, value]) => ({
+            key: key as ResourceKey,
+            amount: Math.max(1, Math.floor(value * (1 + bonus * 0.25) * (0.6 + roll() * 0.8))),
+          }));
+          setResources(prev => {
+            const next = { ...prev };
+            for (const { key, amount } of loot) next[key] += amount;
             return clampResources(next, storageCaps);
           });
         }
-        return nextMinutes;
+        setSurvivors((prev) => prev.map((survivor) => survivor.id !== mission.survivorId ? survivor : { ...survivor, assignment: "Unassigned", experience: survivor.experience + 8, stamina: Math.max(0, survivor.stamina - (bonus ? 5 : 0) - (mission.risk === "High" ? 40 : mission.risk === "Medium" ? 28 : 18)), health: injured ? Math.max(15, survivor.health - 20) : survivor.health }));
+        addEvent(failed ? `${currentTime.time} — ${mission.survivorName} returned from ${mission.locationName} empty-handed.` : injured ? `${currentTime.time} — ${mission.survivorName} returned injured from ${mission.locationName}.` : `${currentTime.time} — ${mission.survivorName} returned from ${mission.locationName} with supplies.`, failed || injured ? "warning" : "success");
       });
-    }, 1500);
+      setMissions((prev) => prev.filter((mission) => !completedMissions.some((completed) => completed.id === mission.id)));
+    }
+
+    setSurvivors((prev) => prev.map((survivor) => {
+      if (survivor.assignment === "On Mission") return survivor;
+      const assignedSlot = slots.find((slot) => slot.assignedSurvivorId === survivor.id);
+      let staminaChange = survivor.assignment === "Unassigned" ? 0.8 : -0.15;
+      if (assignedSlot?.building?.name === "Garden" || assignedSlot?.building?.name === "Greenhouse") staminaChange = -0.3;
+      if (assignedSlot?.building?.name === "Workshop" || assignedSlot?.building?.name === "Recycling Plant") staminaChange = -0.4;
+      if (assignedSlot?.building?.name === "Infirmary") staminaChange = -0.25;
+      if (assignedSlot?.building?.name === "Watchtower") staminaChange = -0.35;
+      if (assignedSlot?.building?.name === "Sleeping Quarters") staminaChange = 2.5;
+      const role = assignedSlot?.building?.name;
+      if (((role === "Garden" || role === "Greenhouse") && survivor.specialty === "Farmer") ||
+          (role === "Watchtower" && survivor.specialty === "Guard") ||
+          (role === "Infirmary" && survivor.specialty === "Medic")) staminaChange *= 1.25;
+      const working = assignedSlot && survivor.stamina > 0 && staminaChange < 0;
+      return { ...survivor, experience: survivor.experience + (working ? 1 : 0), stamina: Math.max(0, Math.min(100, survivor.stamina + staminaChange)) };
+    }));
+
+    setSurvivors((prevSurvivors) => prevSurvivors.map((survivor) => {
+      if (survivor.assignment === "On Mission" || survivor.health >= 100) return survivor;
+      const infirmarySlot = slots.find((slot) => slot.building?.name === "Infirmary" && slot.patientSurvivorId === survivor.id);
+      if (!infirmarySlot) return survivor;
+      const hasWorker = !!getActiveSlotWorker(infirmarySlot, survivors) && infirmarySlot.assignedSurvivorId !== survivor.id;
+      const healingAmount = resources.medicine > 0 ? (hasWorker ? 2 : 1) : 0.1;
+      return { ...survivor, health: Math.min(100, survivor.health + healingAmount * (unlocked.includes("clinic") ? 2 : 1)) };
+    }));
+
+    if (currentTime.hour === 22 && currentTime.minute === 0) {
+      const attack = resolveNightAttack(defense, raidForecast(minutes, defense).power);
+      setBarricade(false);
+      const wallDamage = attack.success ? 5 + Math.floor(roll() * 8) : 18 + Math.floor(roll() * 18);
+      applyWallDamage(wallDamage, currentTime.time, roll);
+      const cost = attack.success ? { ammo: 2 } : { ammo: 4, food: 6, materials: 5 };
+      setResources(prev => payCost(prev, cost));
+      const home = survivors.filter(person => person.assignment !== "On Mission" && person.health > 15);
+      const victim = !attack.success && home[Math.floor(roll() * home.length)];
+      if (victim) {
+        setSurvivors(prev => prev.map(person => person.id === victim.id
+          ? { ...person, health: Math.max(15, person.health - 15) } : person));
+      }
+      const loss = attack.success ? "Up to 2 ammo spent." : "Lost up to 4 ammo, 6 food and 5 materials.";
+      addEvent(currentTime.time + " - " + attack.message + " " + loss + (victim ? " " + victim.name + " was injured." : ""), attack.success ? "warning" : "danger");
+    }
+    setMinutes(nextMinutes);
+  });
+
+  useEffect(() => {
+    if (!speed) return;
+    const interval = setInterval(() => tick(Math.random), 1500 / speed);
     return () => clearInterval(interval);
-  }, [resourceRates, missions, storageCaps, defense, lastAttackDay, slots, resources.medicine]);
+  }, [speed]);
 
   function buildInSlot(building: Building) {
-    if (!selectedSlot || selectedSlot.type === "permanent" || building.type !== selectedSlot.type || !canAffordBuilding(resources, building)) return;
+    if ((building.research && !unlocked.includes(building.research)) || !selectedSlot || selectedSlot.type === "permanent" || building.type !== selectedSlot.type || !canAffordBuilding(resources, building)) return;
     setResources((prev) => clampResources(payBuildingCost(prev, building), storageCaps));
     setSlots((prev) => prev.map((slot) => slot.id === selectedSlot.id ? { ...slot, building: { ...building, level: 1 }, assignedSurvivorId: null, patientSurvivorId: null } : slot));
     addEvent(`${time} — Built ${building.name} in ${selectedSlot.label}.`, "success");
@@ -217,6 +296,9 @@ export default function Home() {
       if (survivorId && item.assignedSurvivorId === survivorId) return { ...item, assignedSurvivorId: null };
       return item;
     }));
+    if (slot?.assignedSurvivorId && slot.assignedSurvivorId !== survivorId) {
+      setSurvivors(prev => prev.map(person => person.id === slot.assignedSurvivorId ? { ...person, assignment: "Unassigned" } : person));
+    }
     if (survivorId && slot?.building) {
       const assignment = assignmentForBuilding(slot.building.name);
       setSurvivors((prev) => prev.map((person) => person.id === survivorId ? { ...person, assignment } : person));
@@ -239,7 +321,7 @@ export default function Home() {
     const survivor = survivors.find((person) => person.id === survivorId);
     if (!survivor) return;
     const mapLocation = location as MapMission;
-    const mission: Mission = { id: `${location.id}-${survivor.id}-${Date.now()}`, survivorId: survivor.id, survivorName: survivor.name, locationName: location.name, departAtMinute: minutes, returnAtMinute: minutes + location.durationMinutes, loot: location.loot, risk: location.risk, injuryChance: location.risk === "High" ? 0.45 : location.risk === "Medium" ? 0.2 : 0.08, failureChance: location.risk === "High" ? 0.35 : location.risk === "Medium" ? 0.15 : 0.05, mapX: mapLocation.mapX, mapY: mapLocation.mapY, icon: mapLocation.icon };
+    const mission: Mission = { id: `${location.id}-${survivor.id}-${Date.now()}`, survivorId: survivor.id, survivorName: survivor.name, locationName: location.name, departAtMinute: minutes, returnAtMinute: minutes + location.durationMinutes, loot: location.loot, risk: location.risk, injuryChance: (unlocked.includes("sensors") ? 0.5 : 1) * (location.risk === "High" ? 0.45 : location.risk === "Medium" ? 0.2 : 0.08), failureChance: location.risk === "High" ? 0.35 : location.risk === "Medium" ? 0.15 : 0.05, mapX: mapLocation.mapX, mapY: mapLocation.mapY, icon: mapLocation.icon };
     setMissions((prev) => [...prev, mission]);
     setSurvivors((prev) => prev.map((person) => person.id === survivorId ? { ...person, assignment: "On Mission" } : person));
     setSlots((prev) => prev.map((slot) => slot.assignedSurvivorId === survivorId ? { ...slot, assignedSurvivorId: null } : slot));
@@ -248,12 +330,38 @@ export default function Home() {
 
   return (
     <main className="h-dvh overflow-hidden bg-[#07090c] text-zinc-100">
-      {activeTab === "shelter" && <div className="h-dvh overflow-y-auto px-3 pb-[calc(env(safe-area-inset-bottom)+6.8rem)] pt-[calc(env(safe-area-inset-top)+0.75rem)] sm:px-4"><div className="mx-auto max-w-7xl space-y-4"><TopBar day={day} time={time} threat={threat} defense={defense} wallIntegrity={wallIntegrity} resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} /><ShelterView slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} threat={threat} wallIntegrity={wallIntegrity} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase} /><BaseStatus survivors={survivors} resourceRates={resourceRates} defense={defense} wallIntegrity={wallIntegrity} resources={resources} baseLevel={baseLevel} basePath={basePath} onRepairWall={repairWall} /></div></div>}
+      {activeTab === "shelter" && <div className="h-dvh overflow-y-auto px-3 pb-[calc(env(safe-area-inset-bottom)+6.8rem)] pt-[calc(env(safe-area-inset-top)+0.75rem)] sm:px-4"><div className="mx-auto max-w-7xl space-y-4"><TopBar day={day} time={time} threat={threat} defense={defense} wallIntegrity={wallIntegrity} resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} /><Perimeter minutes={minutes} defense={defense} speed={speed} setSpeed={setSpeed} ready={barricade} materials={resources.materials} brace={braceWall} />
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-950 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className={saveError ? "text-red-300" : "text-zinc-400"}>{saveError ? "Autosave unavailable" : "Autosave on this device"}{!speed && " / Paused"}</span>
+            <div className="flex gap-2">
+              <button className="rounded-lg bg-zinc-800 p-2" onClick={() => checkpoint(false)}>Save checkpoint</button>
+              <button className="rounded-lg bg-zinc-800 p-2" onClick={() => checkpoint(true)}>Load checkpoint</button>
+            </div>
+          </div>
+          <details className="mt-2 border-t border-zinc-800 pt-2">
+            <summary className="cursor-pointer font-bold text-teal-200">Research &middot; {research} RP &middot; +{hourly}/hour &middot; {unlocked.length}/{projects.length}</summary>
+            <p className="my-3 text-sm text-zinc-400">Earn one point each game hour. Staff a Radio Room for one extra point per room level.</p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {projects.map(project => {
+                const done = unlocked.includes(project.id);
+                const locked = project.requires && !unlocked.includes(project.requires);
+                return <button key={project.id} onClick={() => study(project)} disabled={done || !!locked || research < project.cost}
+                  className="rounded-xl border border-teal-600 bg-teal-950/30 p-3 text-left disabled:border-zinc-800 disabled:bg-zinc-900">
+                  <strong>{project.name}</strong>
+                  <span className="float-right text-sm text-teal-300">{done ? "Active" : (locked ? "Locked - " : "") + project.cost + " RP"}</span>
+                  <p className="mt-1 text-sm text-zinc-400">{project.effect}</p>
+                </button>;
+              })}
+            </div>
+          </details>
+        </section>
+        <ShelterView speed={speed} slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} threat={threat} wallIntegrity={wallIntegrity} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase} /><BaseStatus survivors={survivors} resourceRates={resourceRates} defense={defense} wallIntegrity={wallIntegrity} resources={resources} baseLevel={baseLevel} basePath={basePath} onRepairWall={repairWall} /></div></div>}
       {activeTab === "map" && <div className="fixed inset-x-0 top-0 bottom-[calc(env(safe-area-inset-bottom)+5.4rem)] z-10 bg-[#07090c]"><MapView survivors={survivors} missions={missions} availableMissions={availableMissions} currentMinute={minutes} onStartMission={startMission} /></div>}
       <EventToasts toasts={toasts} />
       <SideDrawer title="Survivors" open={survivorDrawerOpen} onClose={() => setSurvivorDrawerOpen(false)}><SurvivorPanel survivors={survivors} /></SideDrawer>
       <SideDrawer title="Event Log" open={logDrawerOpen} onClose={() => setLogDrawerOpen(false)}><EventLog log={log} farmingCount={farmingCount} guardCount={guardCount} medicalCount={medicalCount} engineeringCount={engineeringCount} /></SideDrawer>
-      <BuildModal selectedSlot={selectedSlot} resources={resources} onClose={() => setSelectedSlot(null)} onBuild={buildInSlot} />
+      <BuildModal unlocked={unlocked} selectedSlot={selectedSlot} resources={resources} onClose={() => setSelectedSlot(null)} onBuild={buildInSlot} />
       <BottomNav activeTab={activeTab} onTabChange={setActiveTab} onOpenSurvivors={() => setSurvivorDrawerOpen(true)} onOpenLog={() => setLogDrawerOpen(true)} />
     </main>
   );

@@ -1,12 +1,21 @@
 import type { Survivor } from "../lib/types";
 
+import { skillLevel } from "../lib/gameLogic";
+
+const traits = {
+  Scavenger: "Daring. Finds more loot but spends 5 extra stamina per trip.",
+  Farmer: "Patient. Grows extra food but spends 25% more stamina gardening.",
+  Guard: "Vigilant. Adds watchtower defense but spends 25% more stamina on watch.",
+  Medic: "Meticulous. Makes extra medicine but spends 25% more stamina in the infirmary.",
+};
+
 type Props = { survivors: Survivor[] };
 
 function staffingBonus(survivor: Survivor) {
-  if (survivor.assignment === "Farming") return "Food staffing bonus when assigned to Garden.";
+  if (survivor.assignment === "Farming") return "Tending the food supply.";
   if (survivor.assignment === "Guard Duty") return "Defense staffing bonus when assigned to Watchtower or Training Yard.";
   if (survivor.assignment === "Medical") return "Healing and medicine bonus when assigned to Infirmary.";
-  if (survivor.assignment === "Engineering") return "Material bonus when assigned to Workshop or Generator.";
+  if (survivor.assignment === "Engineering") return "Operating shelter equipment.";
   if (survivor.assignment === "Resting") return "Stamina recovery bonus in Sleeping Quarters.";
   if (survivor.assignment === "On Mission") return "Away from base until mission return.";
   return "No current building bonus. Assign them to a room from the Shelter view.";
@@ -23,7 +32,7 @@ export default function SurvivorPanel({ survivors }: Props) {
     <aside className="space-y-3">
       <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4">
         <h2 className="font-semibold">Survivors</h2>
-        <p className="mt-1 text-sm text-zinc-500">Staff survivors from building popups. This page only shows condition and staffing bonuses.</p>
+        <p className="mt-1 text-sm text-zinc-500">Earn 1 XP per 10 minutes of active work or 8 per trip. Each rank adds 25% to the original specialty bonus.</p>
       </div>
       {survivors.map((survivor) => (
         <div key={survivor.id} className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3">
@@ -31,6 +40,8 @@ export default function SurvivorPanel({ survivors }: Props) {
             <div><p className="font-bold">{survivor.name}</p><p className="text-xs text-zinc-500">{survivor.specialty}</p></div>
             <span className="rounded-full bg-zinc-800 px-2 py-1 text-xs text-zinc-300">{survivor.assignment}</span>
           </div>
+          <p className="mt-2 text-sm text-amber-200">{traits[survivor.specialty]}</p>
+          <p className="mt-1 text-xs text-zinc-300">Rank {skillLevel(survivor)} / 5 {skillLevel(survivor) < 5 && " - " + survivor.experience % 24 + " / 24 XP"}</p>
           <div className="mt-3 grid gap-2">
             <div><p className="mb-1 text-xs text-zinc-500">Health {Math.floor(survivor.health)}%</p><div className="h-2 rounded-full bg-zinc-800"><div className={`h-2 rounded-full ${statusColor(survivor.health)}`} style={{ width: `${survivor.health}%` }} /></div></div>
             <div><p className="mb-1 text-xs text-zinc-500">Stamina {Math.floor(survivor.stamina)}%</p><div className="h-2 rounded-full bg-zinc-800"><div className={`h-2 rounded-full ${statusColor(survivor.stamina)}`} style={{ width: `${survivor.stamina}%` }} /></div></div>

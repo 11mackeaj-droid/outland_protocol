@@ -2,9 +2,9 @@ import { buildings } from "../lib/gameData";
 import { canAffordBuilding, formatCost } from "../lib/gameLogic";
 import type { Building, ResourceMap, Slot } from "../lib/types";
 
-type Props = { selectedSlot: Slot | null; resources: ResourceMap; onClose: () => void; onBuild: (building: Building) => void };
+type Props = { unlocked: string[]; selectedSlot: Slot | null; resources: ResourceMap; onClose: () => void; onBuild: (building: Building) => void };
 
-export default function BuildModal({ selectedSlot, resources, onClose, onBuild }: Props) {
+export default function BuildModal({ unlocked, selectedSlot, resources, onClose, onBuild }: Props) {
   if (!selectedSlot || selectedSlot.type === "permanent") return null;
   return (
     <div className="fixed inset-0 z-[130] flex items-end justify-center bg-black/70 p-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:items-center md:p-4">
@@ -15,11 +15,12 @@ export default function BuildModal({ selectedSlot, resources, onClose, onBuild }
         </div>
         <div className="grid gap-2">
           {buildings.filter((building) => building.type === selectedSlot.type).map((building) => {
-            const affordable = canAffordBuilding(resources, building);
+            const locked = building.research && !unlocked.includes(building.research);
+            const affordable = !locked && canAffordBuilding(resources, building);
             return (
               <button key={building.name} disabled={!affordable} onClick={() => onBuild(building)} className={`rounded-xl border p-3 text-left ${affordable ? "border-zinc-700 bg-zinc-900 hover:border-amber-500" : "border-zinc-800 bg-zinc-900/50 opacity-45"}`}>
                 <div className="flex items-start justify-between gap-3"><div><p className="font-bold">{building.name}</p><p className="mt-1 text-sm text-zinc-400">{building.effect}</p></div><span className="rounded-full bg-zinc-950 px-2 py-1 text-xs text-zinc-400">Max Lv{building.maxLevel}</span></div>
-                <p className="mt-2 text-xs text-amber-300">Cost: {formatCost(building.cost)}</p>
+                <p className="mt-2 text-xs text-amber-300">{locked ? "Research " + (building.research === "hydro" ? "Hydroponics" : "Machine tools") : formatCost(building.cost)}</p>
               </button>
             );
           })}

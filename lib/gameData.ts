@@ -9,11 +9,13 @@ export const startingResources: ResourceMap = {
 };
 
 export const buildings: Building[] = [
+  { name: "Greenhouse", research: "hydro", type: "interior", effect: "Indoor crops produce food even without staff", cost: { materials: 32, fuel: 2 }, maxLevel: 3 },
+  { name: "Recycling Plant", research: "mill", type: "exterior", effect: "Staff to recover materials and fuel", cost: { materials: 40, fuel: 3 }, maxLevel: 3 },
   { name: "Sleeping Quarters", type: "interior", effect: "Recovers stamina and raises survivor capacity", cost: { materials: 18 }, maxLevel: 3 },
   { name: "Workshop", type: "interior", effect: "Produces materials when staffed", cost: { materials: 30 }, maxLevel: 3 },
   { name: "Infirmary", type: "interior", effect: "Heals injured survivors", cost: { materials: 22, medicine: 4 }, maxLevel: 3 },
   { name: "Storage", type: "interior", effect: "Raises resource caps", cost: { materials: 20 }, maxLevel: 3 },
-  { name: "Radio Room", type: "interior", effect: "Improves mission options and map awareness", cost: { materials: 35, fuel: 2 }, maxLevel: 3 },
+  { name: "Radio Room", type: "interior", effect: "Earns extra research each hour when staffed", cost: { materials: 35, fuel: 2 }, maxLevel: 3 },
   { name: "Garden", type: "exterior", effect: "Produces food", cost: { materials: 15 }, maxLevel: 3 },
   { name: "Water Collector", type: "exterior", effect: "Supports food and survival systems", cost: { materials: 18 }, maxLevel: 3 },
   { name: "Watchtower", type: "exterior", effect: "Raises defense", cost: { materials: 25, ammo: 4 }, maxLevel: 3 },
@@ -37,10 +39,10 @@ export const initialSlots: Slot[] = [
 ];
 
 export const initialSurvivors: Survivor[] = [
-  { id: "mason", name: "Mason", specialty: "Scavenger", health: 100, stamina: 100, assignment: "Unassigned" },
-  { id: "elena", name: "Elena", specialty: "Medic", health: 100, stamina: 100, assignment: "Medical" },
-  { id: "carter", name: "Carter", specialty: "Guard", health: 100, stamina: 100, assignment: "Guard Duty" },
-  { id: "ivy", name: "Ivy", specialty: "Farmer", health: 100, stamina: 100, assignment: "Farming" },
+  { id: "mason", name: "Mason", specialty: "Scavenger", experience: 0, health: 100, stamina: 100, assignment: "Unassigned" },
+  { id: "elena", name: "Elena", specialty: "Medic", experience: 0, health: 100, stamina: 100, assignment: "Unassigned" },
+  { id: "carter", name: "Carter", specialty: "Guard", experience: 0, health: 100, stamina: 100, assignment: "Unassigned" },
+  { id: "ivy", name: "Ivy", specialty: "Farmer", experience: 0, health: 100, stamina: 100, assignment: "Unassigned" },
 ];
 
 export const assignments: Assignment[] = ["Unassigned", "Farming", "Guard Duty", "Medical", "Engineering", "Resting"];

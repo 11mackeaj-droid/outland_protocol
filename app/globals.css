@@ -30,3 +30,24 @@ button,
 select {
   touch-action: manipulation;
 }
+
+.room-light { box-shadow: 0 0 16px 4px #f6b95160; }
+.wall-fire {
+  width: 17px;
+  height: 26px;
+  border-radius: 90% 0 65% 50%;
+  background: linear-gradient(45deg, #fffabe, #ff9e28 55%, #ef461e);
+  box-shadow: 0 0 24px #fd5e16;
+  transform-origin: bottom;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .outpost[data-paused="false"] .wall-fire { animation: flicker 340ms ease-in-out infinite alternate; }
+  .outpost[data-paused="false"] .room-light { animation: glow 2.6s ease-in-out infinite alternate; }
+  .outpost[data-paused="false"] .stride { animation: walk 360ms infinite alternate; transform-origin: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .outpost * { transition: none !important; }
+}
+@keyframes flicker { from { transform: skew(-12deg) scaleY(.7); } to { transform: skew(9deg) scaleY(1.25); } }
+@keyframes glow { from { opacity: .55; } to { opacity: 1; } }
+@keyframes walk { from { transform: rotate(-12deg); } to { transform: rotate(12deg); } }

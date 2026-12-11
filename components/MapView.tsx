@@ -87,7 +87,7 @@ export default function MapView({ survivors, missions, availableMissions, curren
               <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><p>Route Time: {formatDuration(selectedMission.durationMinutes)}</p><p className="text-zinc-500">Expires in {formatDuration(selectedMission.expiresAtMinute - currentMinute)}</p></div>
               {availableSurvivors.length === 0 ? <p className="rounded-xl bg-zinc-900 p-3 text-zinc-500">No available survivors with enough stamina.</p> : (
                 <select defaultValue="" onChange={(event) => { if (!event.target.value) return; onStartMission(selectedMission, event.target.value); setSelectedMission(null); event.currentTarget.value = ""; }} className="mb-2 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-4 text-base text-zinc-100 outline-none">
-                  <option value="">Dispatch survivor...</option>{availableSurvivors.map((survivor) => <option key={survivor.id} value={survivor.id}>{survivor.name} — Stamina {Math.floor(survivor.stamina)}%</option>)}
+                  <option value="">Dispatch survivor...</option>{availableSurvivors.map((survivor) => <option key={survivor.id} value={survivor.id}>{survivor.name} ({survivor.specialty}) — Stamina {Math.floor(survivor.stamina)}%</option>)}
                 </select>
               )}
             </div>

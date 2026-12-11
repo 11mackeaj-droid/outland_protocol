@@ -44,6 +44,14 @@ export function getPathMultiplier(basePath: BasePath) {
   return { food: 1, materials: 1, defense: 1, healing: 1 };
 }
 
+export function skillLevel(person: Survivor) {
+  return 1 + Math.min(4, Math.floor(person.experience / 24));
+}
+
+export function specialtyBonus(person: Survivor, role: Survivor["specialty"]) {
+  return person.specialty === role ? 1 + (skillLevel(person) - 1) * 0.25 : 0;
+}
+
 export function calculateRoomProduction(slots: Slot[], survivors: Survivor[], basePath: BasePath): ResourceMap {
   const multiplier = getPathMultiplier(basePath);
   const production: ResourceMap = { food: 0, materials: 0, ammo: 0, fuel: 0, medicine: 0 };
@@ -53,11 +61,16 @@ export function calculateRoomProduction(slots: Slot[], survivors: Survivor[], ba
     const level = slot.building.level;
     const worker = getActiveSlotWorker(slot, survivors);
 
-    if (slot.building.name === "Garden") production.food += (0.2 * level + (worker ? 0.45 * level : 0)) * multiplier.food;
+    if (slot.building.name === "Greenhouse") production.food += (0.35 + (worker ? 0.5 + 0.15 * specialtyBonus(worker, "Farmer") : 0)) * level * multiplier.food;
+    if (slot.building.name === "Recycling Plant" && worker) {
+      production.materials += 0.35 * level * multiplier.materials;
+      production.fuel += 0.05 * level;
+    }
+    if (slot.building.name === "Garden") production.food += (0.2 * level + (worker ? (0.45 + 0.15 * specialtyBonus(worker, "Farmer")) * level : 0)) * multiplier.food;
     if (slot.building.name === "Water Collector") production.food += 0.08 * level;
     if (slot.building.name === "Workshop" && worker) production.materials += 0.45 * level * multiplier.materials;
     if (slot.building.name === "Generator" && worker) production.fuel += 0.08 * level;
-    if (slot.building.name === "Infirmary" && worker) production.medicine += 0.05 * level;
+    if (slot.building.name === "Infirmary" && worker) production.medicine += (0.05 + 0.03 * specialtyBonus(worker, "Medic")) * level;
   });
 
   if (basePath === "farmstead") production.food += 0.35;
@@ -71,7 +84,7 @@ export function calculateDefense(survivors: Survivor[], slots: Slot[], basePath:
   slots.forEach((slot) => {
     if (!slot.building) return;
     const worker = getActiveSlotWorker(slot, survivors);
-    if (slot.building.name === "Watchtower") defense += 8 * slot.building.level + (worker ? 12 * slot.building.level : 0);
+    if (slot.building.name === "Watchtower") defense += 8 * slot.building.level + (worker ? (12 + 4 * specialtyBonus(worker, "Guard")) * slot.building.level : 0);
     if (slot.building.name === "Training Yard") defense += 4 * slot.building.level;
   });
 
@@ -135,8 +148,16 @@ export function clampResources(resources: ResourceMap, caps: ResourceMap): Resou
   };
 }
 
-export function resolveNightAttack(defense: number): NightAttackResult {
-  const attackPower = 25 + Math.floor(Math.random() * 60);
+export function raidForecast(minutes: number, defense: number) {
+  const remaining = 1440 - ((minutes + 120) % 1440);
+  const day = formatGameTime(minutes + remaining).day;
+  // Every fourth night is a surge, followed by a quieter recovery night.
+  const power = 36 + Math.min(24, Math.floor((day - 1) / 4) * 4) + ((day - 1) % 4) * 6;
+  const wins = Math.min(35, Math.max(0, defense + 35 - power));
+  return { remaining, day, power, chance: Math.round(100 * wins / 35) };
+}
+
+export function resolveNightAttack(defense: number, attackPower: number): NightAttackResult {
   const defenseRoll = defense + Math.floor(Math.random() * 35);
   return {
     happened: true,

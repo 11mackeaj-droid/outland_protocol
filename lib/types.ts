@@ -19,6 +19,7 @@ export type Building = {
   effect: string;
   cost: Partial<ResourceMap>;
   maxLevel: number;
+  research?: string;
 };
 
 export type BuiltBuilding = Building & {
@@ -37,7 +38,8 @@ export type Slot = {
 export type Survivor = {
   id: string;
   name: string;
-  specialty: string;
+  specialty: "Scavenger" | "Farmer" | "Guard" | "Medic";
+  experience: number;
   health: number;
   stamina: number;
   assignment: Assignment;
