@@ -25,9 +25,43 @@ export const regions = [
   {name:"Red Mesa", ground:"#c47452", loot:"materials", danger:3},
 ] as const;
 export const cuts = [0,720,1680,2400];
+// A shared, warped mesh keeps adjoining districts and the atlas aligned.
+function warp(x:number,y:number) {
+  const shore=x===0||x===size, edge=y===0||y===size;
+  const inlet=(v:number,center:number)=>Math.max(0,1-Math.abs(v-center)/155)**2;
+  const dx=shore ? (x===0?1:-1)*(24+16*Math.sin(y/93)+8*Math.cos(y/28)+62*inlet(y,x===0?470:1650)+58*inlet(y,x===0?1900:960)) :
+    49*Math.sin(y/153+x/80)+21*Math.cos(y/57);
+  const dy=edge ? (y===0?1:-1)*(20+14*Math.sin(x/111)+7*Math.cos(x/40)+64*inlet(x,y===0?720:1650)) :
+    53*Math.sin(x/181+y/83)+17*Math.cos(x/53);
+  return {x:Math.round(x+dx),y:Math.round(y+dy)};
+}
+export const districts=regions.map((_,i)=>{
+  const x=cuts[i%3],y=cuts[Math.floor(i/3)],right=cuts[i%3+1],bottom=cuts[Math.floor(i/3)+1];
+  const ring:Point[]=[];
+  for(let j=x;j<right;j+=30) ring.push(warp(j,y));
+  for(let j=y;j<bottom;j+=30) ring.push(warp(right,j));
+  for(let j=right;j>x;j-=30) ring.push(warp(j,bottom));
+  for(let j=bottom;j>y;j-=30) ring.push(warp(x,j));
+  return ring;
+});
+function inRing(p:Point,ring:Point[]){
+  let inside=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+    const a=ring[i],b=ring[j];
+    if((a.y>p.y)!==(b.y>p.y) && p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x) inside=!inside;
+  }
+  return inside;
+}
 export function regionIndex(x:number,y:number) {
   const band=(n:number)=>n<720?0:n<1680?1:2;
-  return band(x)+3*band(y);
+  const guess=band(x)+3*band(y);
+  if(Math.min(Math.abs(x-720),Math.abs(x-1680),Math.abs(y-720),Math.abs(y-1680))>80) return guess;
+  const index=districts.findIndex(r=>inRing({x,y},r));
+  return index<0?guess:index;
+}
+export function onLand(p:Point){
+  if(p.x<10 || p.x>size-10 || p.y<10 || p.y>size-10) return false;
+  return (p.x>120 && p.x<size-120 && p.y>120 && p.y<size-120) || districts.some(r=>inRing(p,r));
 }
 export const gear = [
   {name:"Ember Claw",color:"#ffb849",cost:6,delay:0.38,reach:27,power:1,limit:1,description:"Fast single strikes"},
@@ -37,27 +71,81 @@ export const gear = [
   {name:"Echo Fang",color:"#fb8ca7",cost:11,delay:0.55,reach:23,power:2,limit:1,description:"Restores 3 HP on a defeat"},
   {name:"Sun Bell",color:"#ffdf62",cost:24,delay:1.35,reach:48,power:2,limit:3,description:"Heavy pulse that pushes foes away"},
 ];
+export const requiredRanks=[1,1,2,3,4,5];
+export function unlockedGear(person:Pick<Survivor,"experience"|"loadout"|"legacyGear">, sandbox=false) {
+  const rank=1+Math.min(4,Math.floor(person.experience/24));
+  return gear.map((_,id)=>id).filter(id=>sandbox || rank>=requiredRanks[id] || person.loadout===id || person.legacyGear===id);
+}
+export function nextGear(current:number,allowed:number[]){
+  return allowed[(allowed.indexOf(current)+1)%allowed.length];
+}
 const kinds = ["Farm","Clinic","Depot","Garage","Market","Station"];
 const goods: (keyof ResourceMap)[] = ["food","medicine","materials","fuel","food","ammo"];
 export const sites: Site[] = [];
 export const trees: Point[] = [];
-export const roads = Array.from({length: 9}, (_,i)=>240+i*240);
+// Main routes cross Haven. Spurs wind between groups of buildings.
+export const routes:Point[][]=[];
+for(let axis=0;axis<2;axis++) {
+  for(const lane of [1,3,5,7,9]) {
+    const line:Point[]=[];
+    for(let n=60;n<=2340;n+=15){
+      const bend=lane===5 && Math.abs(n-1200)<280?0:
+        Math.round(34*Math.sin(n/160+lane+axis)+17*Math.sin(n/58+lane));
+      const v=lane*240+bend;
+      line.push(axis?{x:n,y:v}:{x:v,y:n});
+    }
+    routes.push(line);
+  }
+}
+export const landmarks:Record<number,string>={
+  11:"Whitecap Inn",16:"Ranger Post",28:"Foundry",31:"Windmill",38:"Clock Tower",
+  55:"Relay Garage",62:"Orchard",73:"Ferry House",81:"Salt Mine",96:"Redstone Mill"
+};
+const legacy:Point[]=[];
 for (let i=0;i<100;i++) {
   const x = i%10 * 240, y = Math.floor(i/10)*240;
   const zone=regionIndex(x+120,y+92);
+  const keep=i===55 || i===44;
+  const hash=(seed:number)=>Math.abs(Math.floor(Math.sin((i+1)*seed)*100003));
+  legacy.push({x:x+120+(zone===4?0:(i*23)%21-10),y:y+92+(zone===4?0:(i*37)%39-15)});
+  const sx=keep?x+120:x+78+hash(87)%86;
+  const sy=keep?y+92:y+70+hash(53)%55;
   const type = zone===3 && i%2===0 ? 0 : zone===2 && i%2===1 ? 2 : (i*7+Math.floor(i/10)*4)%6;
   const use = zone===4 || i===0 ? "" : (["Cabin","Lodgehouse","Factory","Barn","House","Pharmacy","Diner","Waterworks","Quarry"])[zone];
   const variant = i%3===0 && use;
-  sites.push({id:i, x:x+120+(zone===4?0:(i*23)%21-10),y:y+92+(zone===4?0:(i*37)%39-15),
+  sites.push({id:i, x:sx,y:sy,
     kind:variant || (zone===4 && i%2===0?"House":kinds[type]),
     loot:zone===4 && i%2===0?"food":variant ? regions[zone].loot : goods[type]});
-  for(let j=0;j<9;j++) trees.push({x:x+(j%2 ? 34 : 187)+(i*37+j*17)%24,y:y+39+(j*47+i*13)%162});
+  const targetY=(Math.floor(i/10)%2===0?Math.floor(i/10)+1:Math.floor(i/10))*240;
+  const road=routes[5+(targetY/240-1)/2];
+  const end=road[Math.round((sx-60)/15)];
+  const sign=i%2?1:-1;
+  const driveway=end.y>sy?[{x:sx,y:sy+22},{x:sx,y:sy+48},end]:
+    [{x:sx,y:sy+22},{x:sx,y:sy+47},{x:sx+sign*48,y:sy+40},{x:sx+sign*50,y:sy-27},end];
+  routes.push(driveway);
+  for(let j=0;j<9;j++){
+    const side=j%2?1:-1;
+    const tx=side>0?Math.min(x+222,sx+60+hash(j+8)%36):Math.max(x+18,sx-60-hash(j+8)%36);
+    const ty=y+42+hash(j+21)%154;
+    trees.push({x:tx,y:ty});
+  }
 }
+// A few short north-south links connect longer east-west routes.
+const vertical=routes.slice(0,5);
+const links:Point[][]=[];
+for(const [i,from,to] of [[0,0,3],[0,7,9],[1,3,7],[2,0,10],[3,1,5],[3,7,10],[4,3,9]]) {
+  const section=vertical[i].filter(p=>p.y>=from*240-60 && p.y<=to*240+60);
+  links.push(section);
+}
+routes.splice(0,5,...links);
+export const highwayCount=links.length+5;
+export const terrainRoutes=routes.slice(0,highwayCount);
+
 sites.push({...home,y:home.y-50,kind:"Lodge",id:100,loot:"food"});
 export const gate = {...home,y:home.y+10};
 export const chest = (s:Site) => ({x:s.x+14,y:s.y+44});
 export function blocked(p: Point) {
-  if(p.x<10 || p.y<10 || p.x>size-10 || p.y>size-10) return true;
+  if(!onLand(p)) return true;
   const cell = Math.floor(p.x/240)+10*Math.floor(p.y/240);
   const inside = (s:Site)=>Math.abs(s.x-p.x)<42 && Math.abs(s.y-p.y)<28;
   const fence = Math.abs(Math.abs(p.x-home.x)-52)<7 && p.y>home.y-80 && p.y<home.y-4;
@@ -104,7 +192,7 @@ export function newRun(leader:Survivor, companion?:Survivor) {
     needs:{hunger:0,thirst:0,fatigue:0,infection:0}, weather:"Clear", zoom:1,
     version:3, inBase:false, weapon:0, pin:null as Point|null,
     effects:[] as {x:number;y:number;angle:number;ttl:number;weapon:number;impact:Point|null}[],
-    player:actor(leader,0), buddy:companion?actor(companion,-15):null, enemies:enemies.concat(reinforcements()),
+    player:actor(leader,0), buddy:companion?actor(companion,-15):null, enemies:enemies.concat(reinforcements()).map(e=>blocked(e)?{...e,x:localSite(e).x,y:localSite(e).y+61}:e),
     bag:{food:0,materials:0,medicine:0,fuel:0,ammo:0} as ResourceMap,
     searched:[] as number[], departed:false, kills:0, elapsed:0, message:"Find gold crates. Return to the lodge.", noteUntil:4,
   };
@@ -124,6 +212,7 @@ export function resumeRun(saved:Run) {
     Object.assign(r,{world:defaults,version:3,car:-1,crouch:false,flashlight:false,zoom:1,
       facing:1,moving:false,task:null,noise:null,weather:"Clear",needs:{hunger:0,thirst:0,fatigue:0,infection:0}});
   }
+  migrateLayout(r);
   return r;
 }
 export function travel(r:Run,inside:boolean) {
@@ -275,11 +364,15 @@ type Stock=keyof ResourceMap;
 const emptyBag=():ResourceMap=>({food:0,medicine:0,materials:0,ammo:0,fuel:0});
 export function emptyWorld() {
   const cars=[{x:1130,y:1210},...sites.filter(s=>s.id!==100 && (s.kind==="Garage" || s.id%9===0)).map(s=>({x:s.x-35,y:s.y+119}))];
+  for(const car of cars) if(blocked(car)){
+    const s=localSite(car);
+    car.x=s.x;car.y=s.y+76;
+  }
   return {
     cars:cars.map((pt,i)=>({...pt,fuel:i===0?70:25+i%4*12,condition:i%3===1?58:100,angle:0,cargo:emptyBag()})),
     discovered:[] as number[], doors:[] as number[], emptied:[] as number[], posts:[] as number[],
     drops:[] as (Point & {key:Stock;count:number})[], allies:[] as number[], rescued:[] as number[],
-    visits:0, reputation:0, minutes:0,
+    layout:2, visits:0, reputation:0, minutes:0,
   };
 }
 export type WorldSave=Pick<Run,"world"|"enemies"|"searched">;
@@ -287,6 +380,7 @@ export function restoreWorld(r:Run, previous?:WorldSave) {
   if(!previous) return;
   const copy=structuredClone(previous);
   r.enemies=copy.enemies; r.searched=copy.searched; r.world=copy.world;
+  migrateLayout(r);
   for(const e of r.enemies){delete e.last; delete e.alert;}
 }
 export function keepWorld(r:Run):WorldSave {
@@ -332,7 +426,13 @@ export function loadWeight(r:Run) { return Object.values(r.bag).reduce((sum,v)=>
 export function capacity(r:Run){ return (r.buddy && r.buddy.hp>0?64:36)+r.kit.bag; }
 export function say(r:Run,text:string) {r.message=text;r.noteUntil=r.elapsed+2.6;}
 function sound(r:Run,radius:number){r.noise={x:r.player.x,y:r.player.y,until:r.elapsed+0.6,radius};}
-function onRoad(p:Point){return roads.some(n=>Math.abs(p.x-n)<19 || Math.abs(p.y-n)<19);}
+function onRoad(p:Point){
+  return terrainRoutes.some(line=>{
+    const v=line[0].y!==line[1].y && line[1].y-line[0].y===15;
+    const a=line[Math.round((v?p.y-line[0].y:p.x-line[0].x)/15)];
+    return a && distance(a,p)<19;
+  });
+}
 export function parked(r:Run) {
   return r.car>=0?r.car:r.world.cars.findIndex(c=>distance(r.player,c)<23);
 }
@@ -469,4 +569,21 @@ export function nextStoryChapter(chapter:number,trip:Run,prior?:WorldSave) {
   const supply=trip.searched.some(id=>sites[id]?.loot==="medicine" && !prior?.searched.includes(id));
   const cabinet=trip.world.emptied.some(id=>!prior?.world.emptied.includes(id) && sites[Math.floor(id/3)]?.loot==="medicine");
   return supply || cabinet ? 2 : chapter;
+}
+
+function migrateLayout(r:Run){
+  if(r.world.layout===2) return;
+  r.world.layout=2;
+  function adjust(p:Point) {
+    const s=localSite(p),old=legacy[s.id];
+    if(Math.abs(p.x-old.x)<38 && Math.abs(p.y-old.y)<25 && r.world.doors.includes(s.id)){
+      p.x+=s.x-old.x;p.y+=s.y-old.y;
+    }
+    if(solid(p,r)) {p.x=s.x;p.y=s.y+36;}
+  }
+  if(!r.inBase) {adjust(r.player); if(r.buddy) adjust(r.buddy);}
+  for(const a of [...r.enemies,...r.world.cars,...r.world.drops]) adjust(a);
+  if(r.car>=0 && r.world.cars[r.car]) Object.assign(r.world.cars[r.car],{x:r.player.x,y:r.player.y});
+  const id=legacy.findIndex(pt=>r.pin && distance(pt,r.pin)<2);
+  if(id>=0) r.pin={x:sites[id].x,y:sites[id].y};
 }

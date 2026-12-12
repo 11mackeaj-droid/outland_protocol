@@ -43,6 +43,7 @@ export type Survivor = {
   needs?: {hunger:number;thirst:number;fatigue:number;infection:number};
   morale?:number;
   loadout?:number;
+  legacyGear?:number;
   equipment?:import("./field").Run["kit"];
   biography?:string;
   health: number;

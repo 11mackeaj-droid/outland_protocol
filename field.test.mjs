@@ -196,3 +196,38 @@ test("Last Light requires a relay, then newly recovered medicine",()=>{
   assert.equal(nextStoryChapter(1,r,prior),2);
   assert.equal(nextStoryChapter(3,r),3);
 });
+
+import { unlockedGear, nextGear, onLand, landmarks } from "./lib/field.ts";
+import { stickVector } from "./lib/movePad.ts";
+test("one movement pointer ignores other contacts while running or striking",()=>{
+  const start={x:36,y:98,id:22};
+  assert.deepEqual(stickVector(start,start),{x:0,y:0});
+  assert.equal(stickVector(start,{id:23,x:68,y:220}),null);
+  const v=stickVector(start,{...start,x:95});
+  const r=newRun(people[0]);r.enemies=[];
+  tick(r,0.5,{...v,sprint:true});
+  assert.ok(r.player.x>gate.x+50);
+  tick(r,0.1,{...v,attack:true});
+  assert.ok(r.player.x>gate.x+55 && r.effects.length);
+  assert.ok(Math.hypot(...Object.values(stickVector(start,{...start,x:136,y:198})))<=1.000001);
+});
+test("rank unlocks are personal and cycling skips locked items",()=>{
+  for(let rank=1;rank<=5;rank++) assert.equal(unlockedGear({experience:24*(rank-1)}).length,rank+1);
+  const old=unlockedGear({experience:0,legacyGear:5});
+  assert.deepEqual(old,[0,1,5]);
+  assert.equal(nextGear(1,old),5);
+  assert.equal(nextGear(5,old),0);
+  assert.equal(unlockedGear({experience:0},true).length,6);
+});
+test("the revised world preserves landmarks and old site progress",()=>{
+  const r=newRun(people[0]);
+  assert.ok(r.world.cars.every(c=>!blocked(c)));
+  assert.ok(r.enemies.every(e=>!blocked(e)));
+  assert.ok(sites.every(s=>onLand(s)));
+  assert.ok(sites.every(s=>!blocked(chest(s))));
+  assert.equal(landmarks[55],"Relay Garage");
+  delete r.world.layout;r.world.posts=[16];r.searched=[16,55];
+  const next=resumeRun(r);
+  assert.deepEqual(next.world.posts,[16]);
+  assert.deepEqual(next.searched,[16,55]);
+});

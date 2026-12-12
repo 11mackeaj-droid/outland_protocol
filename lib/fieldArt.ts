@@ -1,6 +1,6 @@
 import { paintWorld } from "./pixelWorld";
 import type { Slot, Survivor } from "./types";
-import { fixtures, within, gear, regions, regionIndex, cuts, chest, gate, roads, sites, size, trees, type Actor, type Point, type Run } from "./field";
+import { fixtures, within, gear, regions, regionIndex, districts, chest, gate, highwayCount, routes, landmarks, sites, size, trees, type Actor, type Point, type Run } from "./field";
 
 export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot[]; people:Survivor[]; hour:number; wall:number}) {
   const p=run.player, zoom=run.inBase?1:run.zoom;
@@ -42,30 +42,36 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
   }
   c.scale(zoom,zoom);
   c.translate(-left,-top);
-  box(left,top,w,h,"#193e37");
-  regions.forEach((r,i)=>{
-    const col=i%3,row=Math.floor(i/3);
-    box(cuts[col],cuts[row],cuts[col+1]-cuts[col],cuts[row+1]-cuts[row],r.ground);
+  box(left,top,w,h,"#396878");
+  function path(points:Point[]) {
+    c.beginPath();
+    c.moveTo(points[0].x,points[0].y);
+    for(let i=1;i<points.length;i++) c.lineTo(points[i].x,points[i].y);
+  }
+  for(const ring of districts){
+    path(ring);c.closePath();c.strokeStyle="#eac481";c.lineWidth=11;c.stroke();
+  }
+  districts.forEach((ring,i)=>{
+    path(ring);c.closePath();c.fillStyle=regions[i].ground;c.fill();
   });
-  for(let x=Math.max(0,Math.floor(left/16)*16);x<Math.min(left+w,size);x+=16)
-    for(let y=Math.max(0,Math.floor(top/16)*16);y<Math.min(top+h,size);y+=16) {
+  for(let x=Math.max(48,Math.floor(left/16)*16);x<Math.min(left+w,size-48);x+=16)
+    for(let y=Math.max(48,Math.floor(top/16)*16);y<Math.min(top+h,size-48);y+=16) {
       const i=(x*13+y*29+x*y/16)%137;
       box(x+i%10,y+i%13,4,2,i%3?"#163f3828":"#fffbc74a");
       box(x+5,y+7,2,2,i%7?"#ffd18e55":"#fff1a6");
       box(x+7,y+6,2,3,"#25452c44");
     }
-  for(const a of roads) {
-    box(a-21,0,42,size,"#c89e61");box(0,a-21,size,42,"#c89e61");
+  c.lineJoin="round"; c.lineCap="round";
+  for(const spur of routes.slice(highwayCount)){
+    if(!spur.some(visible)) continue;
+    path(spur); c.strokeStyle="#cfa966";c.lineWidth=10;c.stroke();
   }
-  for(const a of roads) {
-    box(a-16,0,32,size,"#786f69");box(0,a-16,size,32,"#786f69");
-    for(const b of roads) {
-      box(a-11,b-8,6,2,"#564f50");box(a-8,b-6,4,1,"#564f50");
-      for(let z=-12;z<13;z+=6) box(a+20,b+z,6,3,"#d1c6ab");
-    }
-    for(let y=top-top%24;y<top+h;y+=24) if(y>=0 && y<size) box(a,y,1,11,"#dab783");
-    for(let x=left-left%24;x<left+w;x+=24) if(x>=0 && x<size) box(x,a,11,1,"#dab783");
+  const ways=routes.slice(0,highwayCount).filter(line=>line.some(visible));
+  for(const [width,color] of [[34,"#b1976c"],[26,"#696664"],[1,"#d7c492"]] as const) {
+    c.strokeStyle=color;c.lineWidth=width;if(width===1) c.setLineDash([10,12]);
+    for(const line of ways){path(line);c.stroke();}
   }
+  c.setLineDash([]);
   for(const s of sites) {
     if(!visible(s)) continue;
     const {x,y}=s;
@@ -113,7 +119,22 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
       continue;
     }
     const roof:Record<string,string>={Farm:"#ba4739",Depot:"#558196",Garage:"#c48840",Clinic:"#54a496",Station:"#615472",Market:"#a75566",Lodge:"#ca5034"};
-    box(x-10,y+16,20,base?53:240-y%240-16,"#dcb16b");
+    box(x-10,y+16,20,base?53:31,"#dcb16b");
+    if(s.kind==="Farm" || s.kind==="Barn" || s.id===62) {
+      for(let row=0;row<5;row++){
+        box(x-44,y+68+row*6,82,5,"#855436");
+        for(let col=0;col<10;col++) box(x-43+col*8,y+67+row*6,5,3,row%2?"#bec841":"#e6a34a");
+      }
+    }
+    if(["Factory","Garage","Depot","Quarry"].includes(s.kind)){
+      box(x-50,y+25,99,33,"#767776");
+      for(let j=0;j<4;j++) box(x-46+j*13,y+34,1,21,"#cebc94");
+    }
+    if(landmarks[s.id]){
+      block(x-32,y-56,13,38,"#a56247");
+      block(x-35,y-62,19,11,"#4e5260");
+      box(x-29,y-59,6,5,gold);
+    }
     box(x-40,y+18,86,14,"#363a3666");
     block(x-37,y-22,75,47,brown);
     for(let i=0;i<6;i++) box(x-35,y-1+i*4,71,3,base?"#ecae63":"#ce8950");
@@ -141,7 +162,7 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
       box(x-50,y+46,3,39,"#583d35");box(x-58,y+47,19,3,ink);
       box(x-56,y+43,3,4,"#8aa4ab");box(x-44,y+43,3,4,"#8aa4ab");
     }
-    label(x,y-9,secured?"OUTPOST":s.kind.toUpperCase());
+    label(x,y-9,secured?"OUTPOST":landmarks[s.id]??s.kind.toUpperCase());
     if(base) {
       box(x-14,y-55,2,25,ink);box(x-12,y-55,16,10,gold);
       box(x-12,y-47,16,2,"#e18638");

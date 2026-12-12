@@ -7,6 +7,7 @@ import Atlas from "../components/Atlas";
 import { nextStoryChapter, gear, blocked as blockedAt, sites, keepWorld, restoreWorld, type WorldSave, newRun, type Point, type Run } from "../lib/field";
 import TitleScreen from "../components/TitleScreen";
 import CampWalk from "../components/CampWalk";
+import Guide from "../components/Guide";
 import Pack from "../components/Pack";
 import { modeKey, type PlayMode, legacyKey, autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
 import { getActiveSlotWorker, specialtyBonus } from "../lib/gameLogic";
@@ -80,6 +81,7 @@ export default function Home() {
 
 function Game({save,blocked,mode,leave,restore}:{save:Campaign|null;blocked:boolean;mode:PlayMode;leave:()=>void;restore:(save:Campaign|null)=>void}) {
   const sandbox=mode==="Sandbox";
+  const [help,showHelp]=useState(false);
   const [chapter,setChapter]=useState(save?.chapter??0);
   const [walker,setWalker]=useState(save?.walker??"mason");
   const [room,setRoom]=useState<string|null>(null);
@@ -99,7 +101,7 @@ function Game({save,blocked,mode,leave,restore}:{save:Campaign|null;blocked:bool
   const [saveError, setSaveError] = useState(blocked);
   const [panel, setPanel] = useState<Panel | null>(mode==="Story" && !save?"Journal":null);
   const [slots, setSlots] = useState<Slot[]>(save?.slots ?? initialSlots);
-  const [survivors, setSurvivors] = useState(save?.survivors ?? initialSurvivors);
+  const [survivors, setSurvivors] = useState(save?.survivors?.map(s=>({...s,legacyGear:s.legacyGear??s.loadout})) ?? initialSurvivors);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [minutes, setMinutes] = useState(save?.minutes ?? 8 * 60);
   const [missions, setMissions] = useState<Mission[]>(save?.missions ?? []);
@@ -463,7 +465,7 @@ function Game({save,blocked,mode,leave,restore}:{save:Campaign|null;blocked:bool
       const actor = [trip.player, trip.buddy].find(a => a?.id === s.id);
       if (!actor) return names.length?{...s,morale:Math.max(0,(s.morale??75)-10*names.length)}:s;
       return {
-        ...s, health: Math.max(1, actor.hp - (rescue ? 15 : 0)), needs:actor===trip.player?trip.needs:s.needs,loadout:actor===trip.player?trip.weapon:s.loadout,
+        ...s, health: Math.max(1, actor.hp - (rescue ? 15 : 0)), legacyGear:s.legacyGear??(actor===trip.player?trip.weapon:undefined),needs:actor===trip.player?trip.needs:s.needs,loadout:actor===trip.player?trip.weapon:s.loadout,
         equipment:actor===trip.player?trip.kit:s.equipment,
         stamina: actor.stamina, experience: s.experience + trip.kills + (rescue ? 0 : Math.max(0,trip.searched.length-(field?.searched.length??0)) * 2),
       };
@@ -531,7 +533,7 @@ function Game({save,blocked,mode,leave,restore}:{save:Campaign|null;blocked:bool
           }}>{relay?"Rig a rooftop beacon / 35 mats + 2 fuel":"Send the beacon"}</button>}
           <button className="action" onClick={()=>setPanel(null)}>Return to Haven</button>
         </div>}
-        {panel==="Bag" && leader && <Pack goods={goods} capacity={36+(leader.equipment?.bag??0)} weapon={leader.loadout??0} integrity={leader.equipment?.integrity??[]} equip={loadout=>setSurvivors(prev=>prev.map(s=>s.id===leader.id?{...s,loadout}:s))} action={key=><>
+        {panel==="Bag" && leader && <Pack person={leader} sandbox={sandbox} goods={goods} capacity={36+(leader.equipment?.bag??0)} weapon={leader.loadout??0} integrity={leader.equipment?.integrity??[]} equip={loadout=>setSurvivors(prev=>prev.map(s=>s.id===leader.id?{...s,loadout}:s))} action={key=><>
           <span>Camp / {Math.floor(resources[key])}</span>
           <button disabled={resources[key]<1 || Object.values(goods).reduce((a,b)=>a+b,0)>=36+(leader.equipment?.bag??0)} onClick={()=>{
             setResources(prev=>({...prev,[key]:prev[key]-1}));setLockers(prev=>({...prev,[leader.id]:{...goods,[key]:goods[key]+1}}));
@@ -601,6 +603,7 @@ function Game({save,blocked,mode,leave,restore}:{save:Campaign|null;blocked:bool
         </div>}
         {panel === "World map" && <Atlas groups={groups} colonies={colonies} enemies={field?.enemies} world={field?.world} searched={field?.searched} pin={pin} mark={mark} />}
         {panel === "Menu" && <div className="space-y-4">
+          <button className="action" onClick={()=>showHelp(true)}>Help / Field guide</button>
           <button className="action" onClick={()=>quit()}>Save and return to title / {mode}</button>
           <div className="flex gap-2">{[0,1,2,4].map(rate=><button key={rate} className="action" disabled={speed===rate} onClick={()=>setSpeed(rate)}>{rate?rate+"x":"Pause"}</button>)}</div>
           {mode==="Story" && <button className="action" onClick={()=>setPanel("Journal")}>Last Light journal</button>}
@@ -646,6 +649,7 @@ function Game({save,blocked,mode,leave,restore}:{save:Campaign|null;blocked:bool
         {panel === "People" && <><div className="mb-3 grid grid-cols-2 gap-2">{available.map(s=><button key={s.id} className="action" onClick={()=>{setWalker(s.id);setPanel(null);}}>Play as {s.name}</button>)}</div><SurvivorPanel survivors={survivors} /></>}
         {panel === "Log" && <EventLog log={log} farmingCount={farmingCount} guardCount={guardCount} medicalCount={medicalCount} engineeringCount={engineeringCount} />}
       </SideDrawer>
+      {help && <Guide close={()=>showHelp(false)}/>}
       <BuildModal sandbox={sandbox} unlocked={unlocked} selectedSlot={selectedSlot} resources={resources} onClose={() => setSelectedSlot(null)} onBuild={buildInSlot} />
     </main>
   );

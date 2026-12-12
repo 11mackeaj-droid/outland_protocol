@@ -170,3 +170,25 @@ button:focus-visible, summary:focus-visible { outline:2px solid #ffcf77; outline
 .kit svg,.kit-gear span,.kit-slots b {display:block;margin:4px auto;font-size:20px;font-weight:bold;}
 .kit p {font-size:12px;}
 .kit .pack-line {width:100%;border:none;padding:0;}
+
+.move-pad { position:absolute;inset:0 50% 0 0;touch-action:none;user-select:none; }
+.move-pad .stick {pointer-events:none;transform:translate(-50%,-50%);left:70px;bottom:auto;top:calc(100% - 78px - env(safe-area-inset-bottom));opacity:.24;}
+.field-top,.field .sneak,.field-note {z-index:1}
+.field-top {pointer-events:none}
+.field-top button {pointer-events:auto}
+.field .sneak {left:auto;right:14px;bottom:calc(150px + env(safe-area-inset-bottom));}
+.field .field-atlas,.field>.overflow-y-auto {z-index:3}
+.field-actions {max-width:calc(50% - 16px);z-index:2;}
+.field-actions button {min-width:0;overflow-wrap:anywhere;}
+@media(max-width:390px){.field-actions button {padding:5px;font-size:11px}}
+
+.guide {position:fixed;inset:0;z-index:300;overflow:auto;overscroll-behavior:contain;background:#0e1821;color:#f8ebc7;touch-action:pan-y;user-select:text;}
+.field:has(.guide) {touch-action:pan-y}
+.guide section {max-width:660px;padding:0 16px calc(40px + env(safe-area-inset-bottom));margin:auto;}
+.guide header,.game-shell .guide header {position:sticky;top:0;background:#0e1821;padding:calc(16px + env(safe-area-inset-top)) 0 16px;}
+.guide h2 {font:bold 26px monospace;padding:6px 0 16px;}
+.guide button {float:right;padding:10px 16px;border:1px solid #a98b54;border-radius:5px;font:bold 14px monospace;}
+.guide input {background:#21303b;color:white;border-radius:6px;width:100%;padding:12px;font:16px Arial;}
+.guide details {border:1px solid #38515d;border-radius:6px;background:#16232e;margin:8px 0;}
+.guide summary {padding:16px;color:#ffd58b;font:bold 16px monospace;}
+.guide p {font:15px/1.6 Arial;color:#dce5e7;padding:0 16px 14px;}

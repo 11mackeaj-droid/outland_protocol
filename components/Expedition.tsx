@@ -1,9 +1,11 @@
 "use client";
+import MovePad from "./MovePad";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import Guide from "./Guide";
 import Pack from "./Pack";
 import Atlas from "./Atlas";
-import { maintain, context, packAction, parked, claim, capacity, localSite, within, atBaseGate, gear, regionIndex, regions, resumeRun, distance, gate, interact, nearby, step, type Run } from "../lib/field";
+import { unlockedGear, nextGear, maintain, context, packAction, parked, claim, capacity, localSite, within, atBaseGate, gear, regionIndex, regions, resumeRun, distance, gate, interact, nearby, step, type Run } from "../lib/field";
 import { drawField } from "../lib/fieldArt";
 import type { Slot, Survivor } from "../lib/types";
 
@@ -38,16 +40,19 @@ type Props = { quit:(r:Run)=>void; objective?:string; groups:import("../lib/comm
 
 export default function Expedition({quit,objective,groups,colonies,paused,minutes,slots,hour,wall,initial,people,save,finish}:Props) {
   const canvas=useRef<HTMLCanvasElement>(null);
+  const person=people.find(s=>s.id===initial.player.id)??people[0];
   const [start]=useState(()=>resumeRun(initial));
   const simulation=useRef(start);
   function cycle() {
     const run=simulation.current;
-    run.weapon=(run.weapon+1)%gear.length;
+    run.weapon=nextGear(run.weapon,unlockedGear(person,run.sandbox));
     setHud(status(run));
   }
   const keys=useRef(new Set<string>());
   const stick=useRef({x:0,y:0});
+  const setMove=useCallback((value:{x:number;y:number})=>{stick.current=value;},[]);
   const [mode,setMode]=useState<"play"|"pause"|"map"|"rescue"|"pack">(initial.elapsed>0?"pause":"play");
+  const [help,showHelp]=useState(false);
   const [hud,setHud]=useState(()=>status(start));
   const done=useRef(false);
   useEffect(()=>{
@@ -115,6 +120,7 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
     if(mode==="play" || (mode!=="map" && refresh)) drawField(c,run,{slots,people,hour:hour+(minutes%60)/60,wall});
   });
   const command=useEffectEvent((code:string)=>{
+    if(help) return;
     if(code==="Escape" || code==="KeyM") { keys.current.clear(); setHud(status(simulation.current)); }
     if(code==="Escape") setMode(mode==="play"?"pause":"play");
     if(code==="KeyM") setMode(mode==="map"?"play":"map");
@@ -140,6 +146,7 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
     observer.observe(el); resize();
     const held=keys.current;
     function down(e:KeyboardEvent) {
+      if(e.target instanceof HTMLInputElement) return;
       if(e.code==="Space" || e.code.startsWith("Arrow")) e.preventDefault();
       if(!e.repeat) command(e.code);
       held.add(e.code);
@@ -167,15 +174,6 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
       window.removeEventListener("blur",blur);window.removeEventListener("pagehide",blur);
     };
   },[]);
-  function joystick(e:React.PointerEvent<HTMLDivElement>) {
-    const el=e.currentTarget;
-    if(!el.hasPointerCapture(e.pointerId)) return;
-    const rect=el.getBoundingClientRect();
-    const x=e.clientX-rect.left-rect.width/2,y=e.clientY-rect.top-rect.height/2;
-    const d=Math.max(28,Math.hypot(x,y));
-    stick.current={x:x/d,y:y/d};
-    el.style.setProperty("--dx",x/d*28+"px");el.style.setProperty("--dy",y/d*28+"px");
-  }
   function hold(e:React.PointerEvent<HTMLButtonElement>, code:string) {
     e.currentTarget.setPointerCapture(e.pointerId);
     keys.current.add(code);
@@ -208,7 +206,7 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
           {!hud.kit.bag && <button className="action" onClick={()=>change(r=>maintain(r,"pack"))}>Larger bag / 6 mats</button>}
         </details>
         {hud.car && <p>Vehicle / {Math.ceil(hud.car.fuel)} fuel / {Math.ceil(hud.car.condition)} condition</p>}
-        <Pack goods={hud.goods} capacity={hud.capacity} weapon={hud.weapon} integrity={hud.kit.integrity} equip={id=>change(r=>{r.weapon=id;})} action={key=><div className="pack-line">
+        <Pack person={person} sandbox={!!initial.sandbox} goods={hud.goods} capacity={hud.capacity} weapon={hud.weapon} integrity={hud.kit.integrity} equip={id=>change(r=>{r.weapon=id;})} action={key=><div className="pack-line">
           <b>{key} {hud.goods[key]}</b>
           {!!hud.goods[key] && <>
             {(key==="food" || key==="medicine" || (hud.car && (key==="materials" || key==="fuel"))) &&
@@ -230,8 +228,7 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
     {mode==="play" && <>
       <div className="field-note">{hud.progress || hud.note || hud.home}</div>
       {!hud.inside && <button className="sneak" aria-pressed={hud.crouch} onClick={()=>change(r=>{r.crouch=!r.crouch;})}>{hud.crouch?"Stand":"Crouch"}</button>}
-      <div className="stick" onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);joystick(e);}} onPointerMove={joystick}
-        onLostPointerCapture={e=>{stick.current={x:0,y:0};e.currentTarget.removeAttribute("style");}}><i/></div>
+      <MovePad move={setMove}/>
       <div className="field-actions">
         {hud.action && <button className="field-use" onClick={action}>{hud.action}</button>}
         <button onPointerDown={e=>hold(e,"ShiftLeft")} onLostPointerCapture={()=>keys.current.delete("ShiftLeft")}>Run</button>{hud.inside?<button onClick={()=>exit(false)}>Manage</button>:<button onPointerDown={e=>hold(e,"Space")} onLostPointerCapture={()=>keys.current.delete("Space")}>Strike</button>}
@@ -245,6 +242,7 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
         {mode==="pause" && <>
           {!initial.sandbox && <p className="text-xs text-orange-200">Survivor deaths are permanent. Rescue before health reaches zero.</p>}
           {objective && <p>{objective}</p>}
+          <button className="action" onClick={()=>showHelp(true)}>Help / Field guide</button>
           <button className="action" onClick={()=>quit(structuredClone(simulation.current))}>Save and return to title</button>
           <button className="action" onClick={()=>setMode("map")}>World map</button>
           <button className="action" onClick={()=>change(r=>{r.zoom=r.zoom>=2?1:r.zoom+0.5;})}>Zoom {hud.zoom}x</button>
@@ -257,6 +255,7 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
           <button className="action" onClick={()=>mode==="pause"?setMode("rescue"):exit(true)}>Request rescue</button>}
       </div>
     </div>}
+    {help && <Guide close={()=>showHelp(false)}/>}
   </main>;
 }
 
