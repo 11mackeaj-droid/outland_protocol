@@ -40,6 +40,11 @@ export type Survivor = {
   name: string;
   specialty: "Scavenger" | "Farmer" | "Guard" | "Medic";
   experience: number;
+  needs?: {hunger:number;thirst:number;fatigue:number;infection:number};
+  morale?:number;
+  loadout?:number;
+  equipment?:import("./field").Run["kit"];
+  biography?:string;
   health: number;
   stamina: number;
   assignment: Assignment;

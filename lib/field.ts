@@ -9,7 +9,7 @@ export const plots: Record<string, [number, number]> = {
 export type Point = { x: number; y: number };
 export type Site = Point & { id: number; kind: string; loot: keyof ResourceMap };
 export type Actor = Point & { id: string; hp: number; stamina: number; cooldown: number; hurt: number };
-export type Enemy = Point & { hp: number; fast: boolean; hit: number; brute?: boolean; roam?: number };
+export type Enemy = Point & { hp: number; fast: boolean; hit: number; brute?: boolean; roam?: number; last?:Point; alert?:number };
 export const size = 2400;
 export const home = { x: 1200, y: 1200 };
 export const distance = (a:Point,b:Point) => Math.hypot(a.x-b.x,a.y-b.y);
@@ -41,8 +41,13 @@ export const trees: Point[] = [];
 export const roads = Array.from({length: 9}, (_,i)=>240+i*240);
 for (let i=0;i<100;i++) {
   const x = i%10 * 240, y = Math.floor(i/10)*240;
-  const type = (i*7+Math.floor(i/10)*4)%6;
-  sites.push({id:i, x:x+120,y:y+92,kind:kinds[type],loot:goods[type]});
+  const zone=regionIndex(x+120,y+92);
+  const type = zone===3 && i%2===0 ? 0 : zone===2 && i%2===1 ? 2 : (i*7+Math.floor(i/10)*4)%6;
+  const use = zone===4 || i===0 ? "" : (["Cabin","Lodgehouse","Factory","Barn","House","Pharmacy","Diner","Waterworks","Quarry"])[zone];
+  const variant = i%3===0 && use;
+  sites.push({id:i, x:x+120+(zone===4?0:(i*23)%21-10),y:y+92+(zone===4?0:(i*37)%39-15),
+    kind:variant || (zone===4 && i%2===0?"House":kinds[type]),
+    loot:zone===4 && i%2===0?"food":variant ? regions[zone].loot : goods[type]});
   for(let j=0;j<9;j++) trees.push({x:x+(j%2 ? 34 : 187)+(i*37+j*17)%24,y:y+39+(j*47+i*13)%162});
 }
 sites.push({...home,y:home.y-50,kind:"Lodge",id:100,loot:"food"});
@@ -55,11 +60,12 @@ export function blocked(p: Point) {
   const fence = Math.abs(Math.abs(p.x-home.x)-52)<7 && p.y>home.y-80 && p.y<home.y-4;
   return fence || inside(sites[cell]) || inside(sites[100]) || trees.slice(cell*9,cell*9+9).some(t=>Math.abs(t.x-p.x)<8 && Math.abs(t.y-p.y)<6);
 }
-function move(p: Point,x:number,y:number,amount:number) {
+function move(p: Point,x:number,y:number,amount:number,r?:Run) {
   const scale = amount/Math.max(1,Math.hypot(x,y));
   const dx=x*scale, dy=y*scale;
-  if(!blocked({x:p.x+dx,y:p.y})) p.x+=dx;
-  if(!blocked({x:p.x,y:p.y+dy})) p.y+=dy;
+  if(r && p===r.player && r.world.cars.some((car,i)=>i!==r.car && Math.abs(car.x-p.x-dx)<13 && Math.abs(car.y-p.y-dy)<8 && distance(car,p)>distance(car,{x:p.x+dx,y:p.y+dy}))) return;
+  if(!solid({x:p.x+dx,y:p.y},r)) p.x+=dx;
+  if(!solid({x:p.x,y:p.y+dy},r)) p.y+=dy;
 }
 export function reinforcements() {
   const extra:Enemy[]=[];
@@ -88,7 +94,12 @@ export function newRun(leader:Survivor, companion?:Survivor) {
   })));
   enemies.push({x:1290,y:1210,hp:2,fast:false,hit:0});
   return {
-    version:2, inBase:false, weapon:0, pin:null as Point|null,
+    kit:{integrity:[100,100,100],shield:0,cells:8,spares:8,bag:0},
+    world:emptyWorld(), crouch:false, car:-1, facing:1, moving:false, flashlight:false,
+    task:null as {id:number;time:number;duration:number; origin:Point}|null,
+    noise:null as (Point & {until:number;radius:number})|null,
+    needs:{hunger:0,thirst:0,fatigue:0,infection:0}, weather:"Clear", zoom:1,
+    version:3, inBase:false, weapon:0, pin:null as Point|null,
     effects:[] as {x:number;y:number;angle:number;ttl:number;weapon:number;impact:Point|null}[],
     player:actor(leader,0), buddy:companion?actor(companion,-15):null, enemies:enemies.concat(reinforcements()),
     bag:{food:0,materials:0,medicine:0,fuel:0,ammo:0} as ResourceMap,
@@ -102,10 +113,17 @@ export function resumeRun(saved:Run) {
     r.version=2; r.weapon=0; r.inBase=false; r.pin=null; r.effects=[];
     r.enemies.push(...reinforcements());
   }
+  r.kit??={integrity:[100,100,100],shield:0,cells:8,spares:8,bag:0};
+  if(!r.world) {
+    const defaults=emptyWorld();
+    defaults.discovered=[...r.searched];
+    Object.assign(r,{world:defaults,version:3,car:-1,crouch:false,flashlight:false,zoom:1,
+      facing:1,moving:false,task:null,noise:null,weather:"Clear",needs:{hunger:0,thirst:0,fatigue:0,infection:0}});
+  }
   return r;
 }
 export function travel(r:Run,inside:boolean) {
-  r.inBase=inside;
+  r.inBase=inside; r.task=null; r.car=-1; r.moving=false;
   const pos=inside?{x:120,y:156}:gate;
   Object.assign(r.player,pos);
   if(r.buddy) Object.assign(r.buddy,{x:pos.x-14,y:pos.y});
@@ -123,10 +141,13 @@ export function nearby(r:Run) {
 }
 export function interact(r:Run) {
   if(atBaseGate(r)) { travel(r,false); return false; }
+  const special=context(r);
+  if(special) { perform(r,special); return false; }
   const target=nearby(r);
   if(target==="home") return true;
   if(target) {
     const count=target.loot==="food" || target.loot==="materials" ? 10 : 4;
+    if(loadWeight(r)+count+3>capacity(r)) {say(r,"Pack full");return false;}
     r.bag[target.loot]+=count;
     r.searched.push(target.id);
     const area=regions[regionIndex(target.x,target.y)];
@@ -141,9 +162,12 @@ export type Controls={x:number;y:number;sprint:boolean;attack:boolean};
 export function step(r:Run, input:Controls, dt:number) {
   const p=r.player,b=r.buddy;
   r.elapsed+=dt;
-  const sprint=input.sprint && p.stamina>1 && !!(input.x||input.y);
+  r.moving=!!(input.x||input.y);
+  if(r.moving) r.facing=Math.atan2(input.y,input.x);
+  const sprint=!r.crouch && input.sprint && p.stamina>1 && !!(input.x||input.y);
   if(r.pin && distance(p,r.pin)<18) r.pin=null;
   if(r.inBase) {
+    if(!r.moving) p.stamina=Math.min(100,p.stamina+dt*4);
     const walk=(a:Actor,x:number,y:number,pace:number)=>{
       const scale=pace*dt/Math.max(1,Math.hypot(x,y));
       if(!baseBlocked({x:a.x+x*scale,y:a.y})) a.x+=x*scale;
@@ -157,25 +181,45 @@ export function step(r:Run, input:Controls, dt:number) {
     return;
   }
   r.effects=r.effects.filter(f=>(f.ttl-=dt)>0);
-  move(p,input.x,input.y,dt*(sprint?104:60));
+  advance(r,dt);
+  const car=r.world.cars[r.car];
+  if(r.moving && sprint) sound(r,125);
+  const pace=car?(car.fuel>0 && car.condition>0 ? (onRoad(p)?206:119):0):r.crouch?30:sprint?104:60;
+  move(p,input.x,input.y,dt*pace*(p.hp<30?0.78:1),r);
+  if(car) {
+    car.x=p.x;car.y=p.y;
+    if(r.moving && pace) {
+      car.fuel=Math.max(0,car.fuel-dt*1.4);
+      car.condition=Math.max(0,car.condition-dt*(onRoad(p)?0.04:0.45));
+      car.angle=r.facing;
+      sound(r,180);
+    }
+  }
   if(b && b.hp>0) {
-    if(distance(b,p)>120) { b.x=p.x; b.y=p.y; }
-    if(distance(b,p)>17) move(b,p.x-b.x,p.y-b.y,dt*96);
+    if(car || distance(b,p)>120) { b.x=p.x; b.y=p.y; }
+    if(distance(b,p)>17) move(b,p.x-b.x,p.y-b.y,dt*96,r);
   }
   if(distance(p,gate)>24 || input.attack) r.departed=true;
   const team=b && b.hp>0?[p,b]:[p];
   for(const a of team) {
     a.cooldown=Math.max(0,a.cooldown-dt);
     a.hurt=Math.max(0,a.hurt-dt);
-    const running=a===p && sprint;
-    a.stamina=Math.min(100,Math.max(0,a.stamina+dt*(running?-15:a.cooldown>0?0:8)));
+    const running=a===p && sprint && !car;
+    a.stamina=Math.min(100,Math.max(0,a.stamina+dt*(running?-15:a.cooldown>0?0:r.needs.fatigue>65?3:8)));
     const weapon=a===p?r.weapon:0, item=gear[weapon];
-    if(!r.departed || a.cooldown || a.stamina<item.cost || (a===p && !input.attack)) continue;
-    const targets=r.enemies.filter(e=>e.hp>0 && distance(a,e)<item.reach)
+    if(car || !r.departed || a.cooldown || a.stamina<item.cost || (a===p && !input.attack)) continue;
+    if(a===p && weapon===2 && !r.kit.cells) { say(r,"Star Core empty. Recharge in Bag.");continue; }
+    if(a===p && r.kit.integrity[weapon]<=0) {say(r,"Repair gear in Bag");continue;}
+    const targets=r.enemies.filter(e=>e.hp>0 && distance(a,e)<item.reach && clearPath(a,e,r))
       .sort((u,v)=>distance(a,u)-distance(a,v)).slice(0,item.limit);
     if(!targets.length && a!==p) continue;
+    if(a===p){
+      if(weapon===2) r.kit.cells--;
+      if(targets.length) r.kit.integrity[weapon]=Math.max(0,r.kit.integrity[weapon]-1);
+    }
     a.cooldown=a===p?item.delay:0.85;
-    a.stamina-=item.cost;
+    a.stamina-=item.cost; sound(r,weapon===2?165:105);
+    r.task=null;
     const first=targets[0];
     const angle=first?Math.atan2(first.y-a.y,first.x-a.x):Math.atan2(input.y,input.x);
     r.effects.push({x:a.x,y:a.y,angle,ttl:0.26,weapon,impact:first?{x:first.x,y:first.y}:null});
@@ -183,7 +227,7 @@ export function step(r:Run, input:Controls, dt:number) {
       target.hp=Math.max(0,target.hp-item.power);
       target.hit=0.15;
       if(!target.hp) r.kills++;
-      else move(target,target.x-a.x,target.y-a.y,6);
+      else move(target,target.x-a.x,target.y-a.y,6,r);
     }
   }
   if(!r.departed) return;
@@ -193,15 +237,219 @@ export function step(r:Run, input:Controls, dt:number) {
     if(e.hit) continue;
     const a=b && b.hp>0 && distance(e,b)<distance(e,p)?b:p;
     const d=distance(e,a);
-    if(d> (sprint?130:96)) {
-      if(e.roam!==undefined) move(e,Math.sin(r.elapsed*0.55+e.roam),Math.cos(r.elapsed*0.55+e.roam),dt*9);
+    const sees=d<(r.crouch?43:sprint?130:96)*(r.weather==="Fog"?0.7:1) && clearPath(e,a,r);
+    if(sees) { e.last={x:a.x,y:a.y}; e.alert=r.elapsed+4; }
+    else if(r.noise && r.noise.until>r.elapsed && distance(e,r.noise)<r.noise.radius*(clearPath(e,r.noise,r)?1:0.55)) {
+      e.last={x:r.noise.x,y:r.noise.y}; e.alert=r.elapsed+5;
+    }
+    if(!sees && e.last && (e.alert??0)>r.elapsed) {
+      if(distance(e,e.last)>3) move(e,e.last.x-e.x,e.last.y-e.y,dt*22,r);
       continue;
     }
-    if(d>11) move(e,a.x-e.x,a.y-e.y,dt*(e.brute?17:e.fast?47:24));
+    if(!sees) {
+      const seed=e.roam??Math.floor(e.x/48);
+      move(e,Math.sin(r.elapsed*0.55+seed),Math.cos(r.elapsed*0.55+seed),dt*9,r);
+      continue;
+    }
+    if(d>11) move(e,a.x-e.x,a.y-e.y,dt*(e.brute?17:e.fast?47:24),r);
     else if(!a.hurt) {
-      a.hp=Math.max(0,a.hp-(e.brute?16:9));
+      if(car && car.condition>0) car.condition=Math.max(0,car.condition-3);
+      else if(a===p && r.kit.shield>0){r.kit.shield--;sound(r,70);}
+      else { a.hp=Math.max(0,a.hp-(e.brute?16:9)); if(a===p){ r.task=null; r.needs.infection=Math.min(100,r.needs.infection+5); } }
       a.hurt=1;
       if(!a.hp && a===b) { r.message="Companion down! Return to base."; r.noteUntil=r.elapsed+4; }
     }
   }
+}
+
+type Stock=keyof ResourceMap;
+const emptyBag=():ResourceMap=>({food:0,medicine:0,materials:0,ammo:0,fuel:0});
+export function emptyWorld() {
+  const cars=[{x:1130,y:1210},...sites.filter(s=>s.id!==100 && (s.kind==="Garage" || s.id%9===0)).map(s=>({x:s.x-35,y:s.y+119}))];
+  return {
+    cars:cars.map((pt,i)=>({...pt,fuel:i===0?70:25+i%4*12,condition:i%3===1?58:100,angle:0,cargo:emptyBag()})),
+    discovered:[] as number[], doors:[] as number[], emptied:[] as number[], posts:[] as number[],
+    drops:[] as (Point & {key:Stock;count:number})[], allies:[] as number[], rescued:[] as number[],
+    visits:0, reputation:0, minutes:0,
+  };
+}
+export type WorldSave=Pick<Run,"world"|"enemies"|"searched">;
+export function restoreWorld(r:Run, previous?:WorldSave) {
+  if(!previous) return;
+  const copy=structuredClone(previous);
+  r.enemies=copy.enemies; r.searched=copy.searched; r.world=copy.world;
+  for(const e of r.enemies){delete e.last; delete e.alert;}
+}
+export function keepWorld(r:Run):WorldSave {
+  return structuredClone({world:r.world,enemies:r.enemies,searched:r.searched});
+}
+export function localSite(p:Point) {
+  return sites[Math.max(0,Math.min(99,Math.floor(p.x/240)+10*Math.floor(p.y/240)))];
+}
+export function within(p:Point,s:Site) {
+  return Math.abs(p.x-s.x)<38 && Math.abs(p.y-s.y)<25;
+}
+export function fixtures(s:Site) {
+  const names:Record<string,string[]> = {
+    House:["Fridge","Dresser","Bed"], Cabin:["Pantry","Dresser","Bed"], Lodgehouse:["Fridge","Desk","Bed"],
+    Clinic:["Medical cabinet","Supply cart","Cot"], Pharmacy:["Medicine","Desk","Counter"],
+    Garage:["Toolbox","Fuel drum","Workbench"], Market:["Fridge","Shelf","Checkout"],
+    Factory:["Parts bin","Locker","Press"], Barn:["Seed bin","Tools","Bales"], Farm:["Pantry","Tools","Bales"],
+    Diner:["Fridge","Pantry","Counter"], Waterworks:["Locker","Tools","Pump"]
+  };
+  const list=names[s.kind]??["Locker","Toolbox","Desk"];
+  return list.map((name,i)=>({name,id:s.id*3+i,x:s.x+(i===1?25:-24),y:s.y+(i===2?12:-13),
+    key: (i===0?s.loot:name==="Fuel drum"?"fuel":name==="Pantry"?"food":i===1?"materials":name==="Cot"?"medicine":"food") as Stock}));
+}
+function solid(p:Point,r?:Run) {
+  if(!r) return blocked(p);
+  const s=localSite(p),dx=Math.abs(p.x-s.x),dy=Math.abs(p.y-s.y);
+  if(dx<42 && dy<28) {
+    if(r.car!==-1 && distance(p,r.player)<8) return true;
+    if(!r.world.doors.includes(s.id)) return true;
+    if(dx>33 || (dy>20 && dx>9)) return true;
+    if(["House","Cabin","Lodgehouse"].includes(s.kind) && p.x<s.x-15 && Math.abs(p.y-s.y)<3) return true;
+    if(p.x>s.x+19 && p.y>s.y+9 && p.y<s.y+18) return true;
+    return fixtures(s).some(f=>Math.abs(p.x-f.x)<10 && Math.abs(p.y-f.y)<8);
+  }
+  return blocked(p);
+}
+function clearPath(a:Point,b:Point,r:Run) {
+  const count=Math.ceil(distance(a,b)/5);
+  for(let i=1;i<count;i++) if(solid({x:a.x+(b.x-a.x)*i/count,y:a.y+(b.y-a.y)*i/count},r)) return false;
+  return true;
+}
+export function loadWeight(r:Run) { return Object.values(r.bag).reduce((sum,v)=>sum+v,0); }
+export function capacity(r:Run){ return (r.buddy && r.buddy.hp>0?64:36)+r.kit.bag; }
+export function say(r:Run,text:string) {r.message=text;r.noteUntil=r.elapsed+2.6;}
+function sound(r:Run,radius:number){r.noise={x:r.player.x,y:r.player.y,until:r.elapsed+0.6,radius};}
+function onRoad(p:Point){return roads.some(n=>Math.abs(p.x-n)<19 || Math.abs(p.y-n)<19);}
+export function parked(r:Run) {
+  return r.car>=0?r.car:r.world.cars.findIndex(c=>distance(r.player,c)<23);
+}
+export function context(r:Run) {
+  if(r.inBase) return null;
+  const p=r.player,s=localSite(p);
+  if(r.car>=0) return {label:"Park",index:r.car};
+  const drop=r.world.drops.findIndex(d=>distance(d,p)<12);
+  if(drop>=0) return {label:"Pick up",index:drop};
+  const car=parked(r);
+  if(car>=0) return {label:"Drive",index:car};
+  if(r.task) return {label:"Cancel search",index:0};
+  const open=r.world.doors.includes(s.id);
+  if(within(p,s) && open){
+    const f=fixtures(s).filter(f=>f.name!=="Bed" && f.name!=="Cot" && !r.world.emptied.includes(f.id)).sort((a,b)=>distance(a,p)-distance(b,p))[0];
+    const bed=fixtures(s).find(a=>a.name==="Bed"||a.name==="Cot");
+    if(bed && distance(bed,p)<15) return {label:"Rest",index:bed.id};
+    if(f && distance(f,p)<20) return {label:"Search "+f.name,index:f.id};
+  }
+  if(Math.abs(p.x-s.x)<12 && Math.abs(Math.abs(p.y-s.y)-25)<11) {
+    if(open && within(p,s)) return null;
+    return {label:open?"Close doors":"Open doors",index:s.id};
+  }
+  return null;
+}
+function perform(r:Run,action:{label:string;index:number}) {
+  const {index:i,label}=action, w=r.world;
+  if(label==="Drive" || label==="Park"){
+    r.car=r.car>=0?-1:i;
+    r.crouch=false;
+    if(r.car<0 && r.buddy) Object.assign(r.buddy,{x:r.player.x,y:r.player.y});
+    if(r.car>=0) { Object.assign(r.player,{x:w.cars[i].x,y:w.cars[i].y}); say(r,"Drive with movement controls"); }
+    return;
+  }
+  if(label==="Pick up"){
+    const d=w.drops[i],amount=Math.min(d.count,Math.max(0,capacity(r)-loadWeight(r)));
+    if(!amount) return say(r,"Pack full");
+    r.bag[d.key]+=amount; d.count-=amount;
+    if(!d.count) w.drops.splice(i,1);
+    return;
+  }
+  if(label==="Rest") {
+    if(r.enemies.some(e=>e.hp && distance(e,r.player)<70)) return say(r,"Unsafe to rest");
+    r.task={id:-1,time:5,duration:5,origin:{x:r.player.x,y:r.player.y}};return;
+  }
+  if(label==="Cancel search"){r.task=null;return;}
+  if(label.startsWith("Search")){
+    const duration=r.crouch?2.6:1.2;
+    r.task={id:i,time:duration,duration,origin:{x:r.player.x,y:r.player.y}};
+    sound(r,r.crouch?24:112);
+    return;
+  }
+  if(w.doors.includes(i)) {
+    if([r.player,r.buddy,...r.enemies.filter(e=>e.hp)].some(a=>a && Math.abs(a.x-sites[i].x)<42 && Math.abs(a.y-sites[i].y)<28)) return say(r,"Doorway occupied");
+    w.doors=w.doors.filter(id=>id!==i);
+  } else w.doors.push(i);
+  sound(r,84);
+}
+export function claim(r:Run){
+  const s=localSite(r.player);
+  if(r.inBase || !within(r.player,s) || r.world.posts.includes(s.id)) return say(r,"Enter an unclaimed building");
+  if(r.enemies.some(e=>e.hp && distance(e,s)<90)) return say(r,"Clear nearby threats first");
+  if(r.bag.materials<5) return say(r,"Requires 5 packed materials");
+  r.bag.materials-=5;
+  r.world.posts.push(s.id);
+  say(r,s.kind+" secured. Supplies sent hourly.");
+}
+export function packAction(r:Run,cmd:string,key:Stock) {
+  const vehicle=r.world.cars[parked(r)];
+  if(cmd==="take" && vehicle && vehicle.cargo[key] && loadWeight(r)<capacity(r)) {
+    vehicle.cargo[key]--;r.bag[key]++;return;
+  }
+  if(!r.bag[key]) return;
+  if(cmd==="drop" && !r.inBase) r.world.drops.push({x:r.player.x,y:r.player.y,key,count:1});
+  else if(cmd==="store" && vehicle && Object.values(vehicle.cargo).reduce((a,b)=>a+b,0)<80) vehicle.cargo[key]++;
+  else if(cmd==="use" && key==="food") {
+    r.needs.hunger=Math.max(0,r.needs.hunger-35);r.needs.thirst=Math.max(0,r.needs.thirst-20);
+    r.player.stamina=Math.min(100,r.player.stamina+15);
+  } else if(cmd==="use" && key==="medicine"){
+    r.player.hp=Math.min(100,r.player.hp+24);r.needs.infection=Math.max(0,r.needs.infection-30);
+  } else if(cmd==="use" && vehicle && key==="fuel" && vehicle.fuel<100) vehicle.fuel=Math.min(100,vehicle.fuel+20);
+  else if(cmd==="use" && vehicle && key==="materials" && vehicle.condition<100) vehicle.condition=Math.min(100,vehicle.condition+15);
+  else return;
+  r.bag[key]--;
+}
+function advance(r:Run,dt:number) {
+  const p=r.player,s=localSite(p),w=r.world;
+  if(r.moving && !r.crouch && (!r.noise || r.noise.until<r.elapsed)) sound(r,22);
+  if(!w.discovered.includes(s.id) && distance(s,p)<145) w.discovered.push(s.id);
+  const n=r.needs;
+  n.hunger=Math.min(100,n.hunger+dt*0.095);
+  n.thirst=Math.min(100,n.thirst+dt*0.15);
+  n.fatigue=Math.min(100,n.fatigue+dt*(r.moving?0.12:0.04));
+  if(n.infection>0) n.infection=Math.min(100,n.infection+dt*0.04);
+  if(n.hunger>=100||n.thirst>=100||n.infection>=100) p.hp=Math.max(0,p.hp-dt*0.45);
+  if(r.task) {
+    const task=r.task;
+    task.time-=dt;
+    if(distance(p,task.origin)>3) {r.task=null;say(r,"Search interrupted");}
+    else if(task.time<=0) {
+      if(task.id<0){r.task=null;r.needs.fatigue=0;r.player.stamina=100;say(r,"Rested");return;}
+      const f=fixtures(s)[task.id%3];
+      r.task=null;
+      const qty=f.key==="materials"?6:3;
+      if(loadWeight(r)+qty>capacity(r)) return say(r,"Pack full");
+      w.emptied.push(task.id);r.bag[f.key]+=qty;say(r,"+"+qty+" "+f.key);
+    }
+  }
+}
+
+export function maintain(r:Run,job:"repair"|"cell"|"shield"|"pack") {
+  const k=r.kit;
+  if(job==="cell"){
+    const total=k.spares+r.bag.ammo;
+    const n=Math.min(8-k.cells,total);
+    const fromPack=Math.max(0,n-k.spares);
+    r.bag.ammo-=fromPack;
+    k.spares-=n-fromPack;
+    k.cells+=n;
+    return;
+  }
+  const cost=job==="pack"?6:job==="shield"?4:2;
+  if(r.bag.materials<cost) return say(r,"Need "+cost+" materials");
+  if(job==="pack" && !k.bag) k.bag=18;
+  else if(job==="repair" && k.integrity[r.weapon]<100) k.integrity[r.weapon]=100;
+  else if(job==="shield" && k.shield<3) k.shield=3;
+  else return;
+  r.bag.materials-=cost;
 }

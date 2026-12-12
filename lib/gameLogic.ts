@@ -69,7 +69,7 @@ export function calculateRoomProduction(slots: Slot[], survivors: Survivor[], ba
     if (slot.building.name === "Garden") production.food += (0.2 * level + (worker ? (0.45 + 0.15 * specialtyBonus(worker, "Farmer")) * level : 0)) * multiplier.food;
     if (slot.building.name === "Water Collector") production.food += 0.08 * level;
     if (slot.building.name === "Workshop" && worker) production.materials += 0.45 * level * multiplier.materials;
-    if (slot.building.name === "Generator" && worker) production.fuel += 0.08 * level;
+    if (slot.building.name === "Generator" && worker) production.fuel -= 0.04 * level;
     if (slot.building.name === "Infirmary" && worker) production.medicine += (0.05 + 0.03 * specialtyBonus(worker, "Medic")) * level;
   });
 

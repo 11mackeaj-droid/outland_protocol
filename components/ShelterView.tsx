@@ -9,6 +9,7 @@ import type { BasePath, ResourceMap, Slot, Survivor } from "../lib/types";
 
 type Props = {
   speed: number;
+  construction:import("../lib/community").Project[];
   slots: Slot[];
   survivors: Survivor[];
   resources: ResourceMap;
@@ -34,14 +35,14 @@ function roomOutput(slot: Slot, workerActive: boolean) {
   if (slot.building.name === "Sleeping Quarters") return workerActive ? `Lv${level} rest recovery` : "Assign survivor to rest";
   return `Lv${level} • ${slot.building.effect}`;
 }
-export default function ShelterView({ speed, slots, survivors, resources, baseLevel, basePath, hour, openDefense, wallIntegrity, onSelectSlot, onAssignSurvivor, onAssignPatient, onUpgradeBuilding, onUpgradeBase }: Props) {
+export default function ShelterView({ construction, speed, slots, survivors, resources, baseLevel, basePath, hour, openDefense, wallIntegrity, onSelectSlot, onAssignSurvivor, onAssignPatient, onUpgradeBuilding, onUpgradeBase }: Props) {
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) || null;
   const selectedWorker = survivors.find((s) => s.id === selectedSlot?.assignedSurvivorId);
   const workerActive = !!selectedWorker && selectedWorker.assignment !== "On Mission" && selectedWorker.stamina > 0 && selectedWorker.health > 0;
   const canStaff = !!selectedSlot?.building && selectedSlot.type !== "permanent" && selectedSlot.building.name !== "Storage";
   const availableWorkers = survivors.filter((survivor) => survivor.id === selectedSlot?.assignedSurvivorId || (survivor.assignment !== "On Mission" && survivor.stamina > 0 && survivor.health > 0));
-  const availablePatients = survivors.filter((survivor) => survivor.id === selectedSlot?.patientSurvivorId || survivor.health < 100);
+  const availablePatients = survivors.filter((survivor) => survivor.id === selectedSlot?.patientSurvivorId || survivor.health < 100 || !!survivor.needs?.infection);
   const baseUpgradeCost = getBaseUpgradeCost(baseLevel);
   const canUpgradeBase = baseLevel < 5 && survivors.length >= 4 && canAfford(resources, baseUpgradeCost);
   const buildingUpgradeCost = selectedSlot?.building ? getBuildingUpgradeCost(selectedSlot.building) : null;
@@ -52,13 +53,14 @@ export default function ShelterView({ speed, slots, survivors, resources, baseLe
       <PixelWorld slots={slots} survivors={survivors} speed={speed} hour={hour} wall={wallIntegrity} />
       {slots.map(slot => {
         const [x,y] = plots[slot.id];
+        const pending=construction.find(job=>job.slot===slot.id);
         const name = slot.building?.name;
         const label = name === "Command Center" ? "Lodge" : name ?? (slot.type === "exterior" ? "Outdoor" : "Indoor");
         return (
-          <button key={slot.id} className="plot" aria-label={name ? "Manage " + name : "Build in " + slot.label}
+          <button key={slot.id} className="plot" disabled={!!pending} aria-label={name ? "Manage " + name : "Build in " + slot.label}
             style={{ left: x / 2.4 + "%", top: (y + 4) / 2.5 + "%" }}
             onClick={() => name ? setSelectedSlotId(slot.id) : onSelectSlot(slot)}>
-            <span>{label}</span>
+            <span>{pending?"Building...":label}</span>
           </button>
         );
       })}

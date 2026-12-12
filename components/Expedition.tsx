@@ -2,9 +2,9 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Atlas from "./Atlas";
-import { atBaseGate, gear, regionIndex, regions, resumeRun, travel, distance, gate, interact, nearby, step, type Run } from "../lib/field";
+import { maintain, context, packAction, parked, claim, capacity, localSite, within, atBaseGate, gear, regionIndex, regions, resumeRun, travel, distance, gate, interact, nearby, step, type Run } from "../lib/field";
 import { drawField } from "../lib/fieldArt";
-import type { Slot, Survivor } from "../lib/types";
+import type { ResourceKey, Slot, Survivor } from "../lib/types";
 
 export function Departure({ people, start }: {people:Survivor[]; start:(p:Survivor,b:Survivor|undefined,inside:boolean)=>void}) {
   const eligible=people.filter(s=>s.assignment!=="On Mission" && s.health>25 && s.stamina>=20);
@@ -26,17 +26,17 @@ export function Departure({ people, start }: {people:Survivor[]; start:(p:Surviv
           {eligible.filter(s=>s!==leader).map(s=><option key={s.id} value={s.id}>{s.name} / {Math.floor(s.health)} HP</option>)}
         </select>
       </label>
-      <p className="text-zinc-300">Move with WASD or the stick. Hold Shift to run, Space to strike and E to search or return. M opens the map.</p>
-      <p className="text-zinc-400">Shelter time pauses outside. Rescue costs your haul and leaves you injured.</p>
+      <p className="text-zinc-300">Move with WASD or the stick. Hold Shift to run, Space to strike and E to search or return. M opens the map, I opens your pack, C toggles crouch. Parked cars can be driven.</p>
+      <p className="text-zinc-400">Time continues while exploring. Your crew leaves their jobs. Death is permanent. Dropped supplies can be recovered.</p>
       <button className="action" onClick={()=>start(leader,buddy,true)}>Walk around base</button>
       <button className="action" onClick={()=>start(leader,buddy,false)}>Leave shelter &rarr;</button>
     </>}
   </div>;
 }
 
-type Props = { slots:Slot[]; hour:number; wall:number; initial:Run; people:Survivor[]; save:(r:Run)=>void; finish:(r:Run,rescue:boolean)=>void };
+type Props = { groups:import("../lib/community").Neighbor[]; colonies:import("../lib/community").Colony[]; paused:(paused:boolean)=>void; minutes:number; slots:Slot[]; hour:number; wall:number; initial:Run; people:Survivor[]; save:(r:Run)=>void; finish:(r:Run,rescue:boolean)=>void };
 
-export default function Expedition({slots,hour,wall,initial,people,save,finish}:Props) {
+export default function Expedition({groups,colonies,paused,minutes,slots,hour,wall,initial,people,save,finish}:Props) {
   const canvas=useRef<HTMLCanvasElement>(null);
   const [start]=useState(()=>resumeRun(initial));
   const simulation=useRef(start);
@@ -47,12 +47,33 @@ export default function Expedition({slots,hour,wall,initial,people,save,finish}:
   }
   const keys=useRef(new Set<string>());
   const stick=useRef({x:0,y:0});
-  const [mode,setMode]=useState<"play"|"pause"|"map"|"rescue">(initial.elapsed>0?"pause":"play");
+  const [mode,setMode]=useState<"play"|"pause"|"map"|"rescue"|"pack">(initial.elapsed>0?"pause":"play");
   const [hud,setHud]=useState(()=>status(start));
   const done=useRef(false);
   useEffect(()=>{
+    paused(mode!=="play");
     if(mode!=="play") { keys.current.clear(); stick.current={x:0,y:0}; }
-  },[mode]);
+  },[mode,paused]);
+  const audio=useRef<AudioContext|null>(null);
+  const [enabled,enable]=useState(false);
+  function toggleAudio(){
+    if(!audio.current && window.AudioContext) audio.current=new AudioContext();
+    if(audio.current) {void audio.current.resume();enable(!enabled);}
+  }
+  useEffect(()=>()=>{void audio.current?.close();},[]);
+  function tone(hz:number,len:number,volume:number) {
+    const ctx=audio.current;
+    if(!enabled || !ctx) return;
+    const wave=ctx.createOscillator(), gain=ctx.createGain();
+    wave.type="triangle";wave.frequency.value=hz;
+    wave.frequency.exponentialRampToValueAtTime(hz/2,ctx.currentTime+len);
+    gain.gain.value=volume;gain.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+len);
+    wave.connect(gain);gain.connect(ctx.destination);wave.start();wave.stop(ctx.currentTime+len);
+  }
+  function change(fn:(r:Run)=>void) {
+    const r=simulation.current;
+    fn(r);setHud(status(r));save(structuredClone(r));
+  }
   const snapshot=useEffectEvent(()=>{ if(!done.current) save(structuredClone(simulation.current)); });
   function exit(rescue:boolean) {
     if(done.current) return;
@@ -61,6 +82,7 @@ export default function Expedition({slots,hour,wall,initial,people,save,finish}:
   }
   function action() {
     const run=simulation.current;
+    tone(360,0.18,0.09);
     if(interact(run)) travel(run,true);
     save(structuredClone(run));
     setHud(status(run));
@@ -71,20 +93,35 @@ export default function Expedition({slots,hour,wall,initial,people,save,finish}:
     if(!c || done.current) return;
     if(mode==="play") {
       const down=(...codes:string[])=>Number(codes.some(key=>keys.current.has(key)));
+      const before=run.elapsed, hp=run.player.hp;
+      run.weather=["Clear","Cloudy","Rain","Clear","Fog","Clear"][Math.floor(minutes/240)%6];
       step(run,{
         x:stick.current.x+down("KeyD","ArrowRight")-down("KeyA","ArrowLeft"),
         y:stick.current.y+down("KeyS","ArrowDown")-down("KeyW","ArrowUp"),
         sprint:!!down("ShiftLeft","ShiftRight"),attack:!!down("Space"),
       },dt);
+      if(enabled) {
+        const beat=run.crouch?0.55:down("ShiftLeft","ShiftRight")?0.19:0.33;
+        if(hp-run.player.hp>1) tone(95,0.32,0.18);
+        else if(run.effects.some(f=>f.ttl===0.26)) tone(255,0.15,0.11);
+        else if(run.moving && Math.floor(before/beat)!==Math.floor(run.elapsed/beat)) {
+          tone(run.car>=0?64:within(run.player,localSite(run.player))?230:150,0.1,0.045);
+        }
+        if(!run.inBase && Math.floor(before/3)!==Math.floor(run.elapsed/3) && run.enemies.some(e=>e.hp && distance(e,run.player)<90)) tone(84,0.65,0.08);
+      }
       if(run.player.hp<=0) { exit(true); return; }
       if(refresh) setHud(status(run));
     }
-    if(mode==="play" || (mode!=="map" && refresh)) drawField(c,run,{slots,people,hour,wall});
+    if(mode==="play" || (mode!=="map" && refresh)) drawField(c,run,{slots,people,hour:hour+(minutes%60)/60,wall});
   });
   const command=useEffectEvent((code:string)=>{
     if(code==="Escape" || code==="KeyM") { keys.current.clear(); setHud(status(simulation.current)); }
     if(code==="Escape") setMode(mode==="play"?"pause":"play");
     if(code==="KeyM") setMode(mode==="map"?"play":"map");
+    if(code==="KeyR") change(r=>maintain(r,"cell"));
+    if(code==="KeyI") setMode(mode==="pack"?"play":"pack");
+    if(code==="KeyC" && mode==="play") change(r=>{r.crouch=!r.crouch;});
+    if(code==="KeyF") change(r=>{r.flashlight=!r.flashlight;});
     if(code==="KeyQ" && mode==="play") cycle();
     if(code==="KeyE" && mode==="play") {
       if(simulation.current.inBase && !atBaseGate(simulation.current)) exit(false);
@@ -149,18 +186,50 @@ export default function Expedition({slots,hour,wall,initial,people,save,finish}:
     <div className="field-top">
       <div><b>{name(initial.player.id)} / {hud.hp} HP</b> &middot; {hud.stamina} STA
         {initial.buddy && <div className="text-teal-200">{name(initial.buddy.id)} / {hud.buddy} HP</div>}
-        <div>{hud.region} / {hud.kills} kills &middot; {hud.bag} packed</div>
+        <div>{hud.region} / {hour.toString().padStart(2,"0")}:{String(minutes%60).padStart(2,"0")} / {hud.weather}</div>
+        {hud.car && <div>Fuel {Math.ceil(hud.car.fuel)} / Condition {Math.ceil(hud.car.condition)}</div>}
       </div>
-      {mode==="play" && <button className="weapon-switch" aria-label="Switch weapon" style={{color:gear[hud.weapon].color}} onClick={cycle}>{gear[hud.weapon].name} [Q]</button>}
+      {mode==="play" && <button className="weapon-switch" aria-label="Switch weapon" style={{color:gear[hud.weapon].color}} onClick={cycle}>{gear[hud.weapon].name} {hud.weapon===2?hud.kit.cells+"/8":"[Q]"}</button>}
+      <button onClick={()=>setMode("pack")}>Bag</button>
       <button onClick={()=>{setHud(status(simulation.current));setMode("map");}}>{mode==="map"?"Back":"Map"}</button>
       <button aria-label="Pause expedition" onClick={()=>setMode("pause")}>II</button>
     </div>
+    {mode==="pack" && <div className="field-atlas">
+      <section className="pack">
+        <h2>{name(initial.player.id)} / {hud.bag} of {hud.capacity} packed</h2>
+        <p>{hud.kills} defeated &middot; {hud.region} &middot; {hud.weaponName}</p>
+        <p>{hud.needs}</p>
+        <details>
+          <summary>Equipment / {hud.kit.integrity[hud.weapon]}% condition / {hud.kit.shield} shields</summary>
+          <button className="action" onClick={cycle}>Equip next / {hud.weaponName}</button>
+          <button className="action" onClick={()=>change(r=>maintain(r,"cell"))}>Charge Core {hud.kit.cells}/8 / {hud.kit.spares} spares + ammo</button>
+          <button className="action" onClick={()=>change(r=>maintain(r,"repair"))}>Repair / 2 mats</button>
+          <button className="action" onClick={()=>change(r=>maintain(r,"shield"))}>3 shield hits / 4 mats</button>
+          {!hud.kit.bag && <button className="action" onClick={()=>change(r=>maintain(r,"pack"))}>Larger bag / 6 mats</button>}
+        </details>
+        {hud.car && <p>Vehicle / {Math.ceil(hud.car.fuel)} fuel / {Math.ceil(hud.car.condition)} condition</p>}
+        {(Object.keys(hud.goods) as ResourceKey[]).map(key=><div className="pack-line" key={key}>
+          <b>{key} {hud.goods[key]}</b>
+          {!!hud.goods[key] && <>
+            {(key==="food" || key==="medicine" || (hud.car && (key==="materials" || key==="fuel"))) &&
+              <button onClick={()=>change(r=>packAction(r,"use",key))}>{key==="materials"?"Repair":key==="fuel"?"Refuel":"Use"}</button>}
+            {!hud.inside && <button onClick={()=>change(r=>packAction(r,"drop",key))}>Drop</button>}
+            {hud.car && <button onClick={()=>change(r=>packAction(r,"store",key))}>Store</button>}
+          </>}
+          {!!hud.car?.cargo[key] && <button onClick={()=>change(r=>packAction(r,"take",key))}>Take ({hud.car.cargo[key]})</button>}
+        </div>)}
+        {hud.site && !groups.some(g=>g.people && g.id===hud.site?.id) && <button className="action" onClick={()=>change(claim)}>Claim {hud.site.kind} / 5 materials</button>}
+        <p>{hud.note || "Clear threats and claim buildings from inside. Safe outposts send supplies hourly."}</p>
+        <button className="action" onClick={()=>setMode("play")}>Back to game</button>
+      </section>
+    </div>}
     {mode==="map" && <div className="field-atlas">
-      <Atlas position={hud.position} searched={hud.searched} pin={hud.pin} mark={point=>{simulation.current.pin=point;setHud(status(simulation.current));}} />
+      <Atlas groups={groups} colonies={colonies} enemies={hud.enemies} world={hud.world} position={hud.position} searched={hud.searched} pin={hud.pin} mark={point=>{simulation.current.pin=point;setHud(status(simulation.current));}} />
       <button className="action" onClick={()=>setMode("play")}>Back to game</button>
     </div>}
     {mode==="play" && <>
-      <div className="field-note">{hud.note || hud.home}</div>
+      <div className="field-note">{hud.progress || hud.note || hud.home}</div>
+      {!hud.inside && <button className="sneak" aria-pressed={hud.crouch} onClick={()=>change(r=>{r.crouch=!r.crouch;})}>{hud.crouch?"Stand":"Crouch"}</button>}
       <div className="stick" onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);joystick(e);}} onPointerMove={joystick}
         onLostPointerCapture={e=>{stick.current={x:0,y:0};e.currentTarget.removeAttribute("style");}}><i/></div>
       <div className="field-actions">
@@ -174,7 +243,11 @@ export default function Expedition({slots,hour,wall,initial,people,save,finish}:
         <p>{hud.home} &middot; {hud.bag} packed</p>
         <p className="text-xs">{mode==="pause"?"WASD to move, Shift to run, Space to strike, E to interact. Return to the lodge to keep supplies.":"Lose your haul and 15 health to get home."}</p>
         {mode==="pause" && <>
+          <p className="text-xs text-orange-200">Survivor deaths are permanent. Rescue before health reaches zero.</p>
           <button className="action" onClick={()=>setMode("map")}>World map</button>
+          <button className="action" onClick={()=>change(r=>{r.zoom=r.zoom>=2?1:r.zoom+0.5;})}>Zoom {hud.zoom}x</button>
+          <button className="action" onClick={()=>change(r=>{r.flashlight=!r.flashlight;})}>Flashlight {hud.light?"on":"off"}</button>
+          <button className="action" onClick={toggleAudio}>Sound {enabled?"on":"off"}</button>
           <button className="action" onClick={cycle}>{gear[hud.weapon].name} / {gear[hud.weapon].description} / {gear[hud.weapon].cost} STA &rsaquo;</button>
         </>}
         <button className="action" onClick={()=>setMode("play")}>Resume</button>
@@ -187,15 +260,21 @@ export default function Expedition({slots,hour,wall,initial,people,save,finish}:
 
 function status(run:Run) {
   const p=run.player,target=nearby(run);
+  const site=localSite(p), car=run.world.cars[parked(run)];
   const goal=run.pin ?? gate;
   const index=Math.round(Math.atan2(goal.y-p.y,goal.x-p.x)*4/Math.PI);
   return {
+    site:!run.inBase && within(p,site) && !run.world.posts.includes(site.id)?site:null,
+    enemies:run.enemies,car:car?structuredClone(car):null, world:run.world,needs:Object.entries(run.needs).map(([key,v])=>key+" "+Math.round(v)+"%").join(" / "),
+    kit:structuredClone(run.kit),zoom:run.zoom,light:run.flashlight,crouch:run.crouch,weather:run.weather,
+    progress:run.task?(run.task.id<0?"Resting ":"Searching ")+Math.round(100*(1-run.task.time/run.task.duration))+"%":"",
+    goods:{...run.bag},capacity:capacity(run),weaponName:gear[run.weapon].name,
     inside:run.inBase,atHome:run.inBase || target==="home",position:run.inBase?gate:{x:p.x,y:p.y},
     searched:[...run.searched],pin:run.pin,
     weapon:run.weapon,region:run.inBase?"Base":regions[regionIndex(p.x,p.y)].name,
     hp:Math.ceil(p.hp),stamina:Math.floor(p.stamina),buddy:Math.ceil(run.buddy?.hp??0),
     kills:run.kills,bag:Object.values(run.bag).reduce((sum,n)=>sum+n,0),
-    action:atBaseGate(run)?"Go outside":target==="home"?"Walk inside":target?"Search "+target.kind:"",
+    action:context(run)?.label || (atBaseGate(run)?"Go outside":target==="home"?"Walk inside":target?"Search "+target.kind:""),
     note:run.elapsed<run.noteUntil?run.message:"",
     home:run.inBase?"South gate / E to manage":target==="home" && !run.pin?"At lodge":(run.pin?"Pin ":"Lodge ")+["E","SE","S","SW","W","NW","N","NE"][(index+8)%8]+" "+Math.round(distance(p,goal)/4)+"m",
   };

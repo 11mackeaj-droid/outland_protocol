@@ -1,9 +1,10 @@
 import { paintWorld } from "./pixelWorld";
 import type { Slot, Survivor } from "./types";
-import { gear, regions, regionIndex, cuts, chest, gate, roads, sites, size, trees, type Actor, type Point, type Run } from "./field";
+import { fixtures, within, gear, regions, regionIndex, cuts, chest, gate, roads, sites, size, trees, type Actor, type Point, type Run } from "./field";
 
 export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot[]; people:Survivor[]; hour:number; wall:number}) {
-  const w=c.canvas.width,h=c.canvas.height, p=run.player;
+  const p=run.player, zoom=run.inBase?1:run.zoom;
+  const w=c.canvas.width/zoom,h=c.canvas.height/zoom;
   const left=Math.round(p.x-w/2), top=Math.round(p.y-h/2);
   const visible=(a:Point)=>a.x>left-80 && a.x<left+w+80 && a.y>top-80 && a.y<top+h+80;
   const ink="#302735",gold="#ffe38b",brown="#874631";
@@ -39,6 +40,7 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     c.restore();
     return;
   }
+  c.scale(zoom,zoom);
   c.translate(-left,-top);
   box(left,top,w,h,"#193e37");
   regions.forEach((r,i)=>{
@@ -57,6 +59,10 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
   }
   for(const a of roads) {
     box(a-16,0,32,size,"#786f69");box(0,a-16,size,32,"#786f69");
+    for(const b of roads) {
+      box(a-11,b-8,6,2,"#564f50");box(a-8,b-6,4,1,"#564f50");
+      for(let z=-12;z<13;z+=6) box(a+20,b+z,6,3,"#d1c6ab");
+    }
     for(let y=top-top%24;y<top+h;y+=24) if(y>=0 && y<size) box(a,y,1,11,"#dab783");
     for(let x=left-left%24;x<left+w;x+=24) if(x>=0 && x<size) box(x,a,11,1,"#dab783");
   }
@@ -64,8 +70,50 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     if(!visible(s)) continue;
     const {x,y}=s;
     const base=s.id===100;
+    const open=run.world.doors.includes(s.id);
+    const secured=run.world.posts.includes(s.id);
+    if(!base && open && within(p,s)) {
+      block(x-39,y-26,79,53,"#a56849");
+      for(let row=-20;row<=20;row+=5) box(x-35,y+row,71,4,row%2?"#c69461":"#d7a871");
+      for(const dy of [-26,21]) box(x-10,y+dy,21,7,"#dbba80");
+      const residential=["House","Cabin","Lodgehouse"].includes(s.kind);
+      if(residential) {
+        box(x-36,y-1,20,3,ink);
+        box(x-35,y-1,18,1,"#dca764");
+        block(x+9,y+4,20,15,"#ae5147");
+        for(let j=0;j<3;j++) box(x+11+j*6,y+6,3,11,"#e09961");
+        block(x+30,y+5,6,14,"#51384b");
+        box(x+30,y+7,2,10,"#759ca4");
+      } else {
+        for(let j=-3;j<=3;j++) box(x+j*9,y-20,1,41,"#542f2325");
+        block(x+17,y+12,16,6,"#694842");
+        box(x+20,y+10,12,4,s.kind==="Clinic"?"#eee9cd":"#758e73");
+      }
+      for(const f of fixtures(s)){
+        const used=run.world.emptied.includes(f.id);
+        const bed=f.name==="Bed" || f.name==="Cot";
+        block(f.x-8,f.y-7,17,14,bed?"#7998b7":used?"#776356":"#7c4836");
+        box(f.x-7,f.y-6,15,4,bed?"#eee9cd":used?"#54403b":"#daa568");
+        if(f.name==="Fridge" || f.name==="Medical cabinet") {
+          block(f.x-7,f.y-10,15,18,used?"#8f9296":"#bed6d3");box(f.x-6,f.y-4,13,1,ink);
+          box(f.x+3,f.y-2,1,5,ink);box(f.x-5,f.y-8,4,2,"#eae9cd");
+        } else if(f.name==="Shelf" || f.name==="Pantry") {
+          for(let i=0;i<4;i++) box(f.x-6+3*i,f.y-5,2,7,["#6eb89d","#eec483","#cf634a","#7e93b9"][i]);
+        } else if(f.name==="Dresser" || f.name==="Desk") {
+          for(const offset of [-3,1,5]){
+            box(f.x-7,f.y+offset,15,1,ink);box(f.x-2,f.y+offset-2,4,1,gold);
+          }
+        } else if(bed) {
+          box(f.x-6,f.y-5,5,10,"#efe4c5");box(f.x,f.y-5,2,10,"#c0e8dd");
+        }
+        if(!used) {box(f.x-2,f.y-10,5,3,ink);box(f.x-1,f.y-10,3,2,gold);}
+        if(f.key==="medicine" && !bed) { box(f.x-3,f.y-5,7,3,"#da4640");box(f.x-1,f.y-7,3,7,"#da4640"); }
+      }
+      label(x,y-34,secured?"OUTPOST":s.kind.toUpperCase());
+      continue;
+    }
     const roof:Record<string,string>={Farm:"#ba4739",Depot:"#558196",Garage:"#c48840",Clinic:"#54a496",Station:"#615472",Market:"#a75566",Lodge:"#ca5034"};
-    box(x-10,y+16,20,base?53:133,"#dcb16b");
+    box(x-10,y+16,20,base?53:240-y%240-16,"#dcb16b");
     box(x-40,y+18,86,14,"#363a3666");
     block(x-37,y-22,75,47,brown);
     for(let i=0;i<6;i++) box(x-35,y-1+i*4,71,3,base?"#ecae63":"#ce8950");
@@ -80,11 +128,20 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     for(let j=0;j<11;j++) {
       const r=43-j*2;
       box(x-r,y-j*3,r*2,3,ink);
-      box(x-r+2,y-j*3,r*2-4,2,roof[s.kind]);
+      box(x-r+2,y-j*3,r*2-4,2,roof[s.kind]??["#976247","#50716e","#aa5847"][s.id%3]);
       box(x-r+3,y-j*3,4,1,"#ffb75a");
     }
     box(x-22,y-31,44,2,gold);
-    label(x,y-9,s.kind.toUpperCase());
+    if(open) box(x-7,y+5,15,20,"#261d28");
+    if(!base && s.id%4===1) for(let j=0;j<2;j++) box(x-30,y+7+5*j,16,3,brown);
+    if(!base && s.id%3===0){
+      box(x+28,y+42,2,10,ink);block(x+24,y+38,9,6,"#bb5039");
+    }
+    if(!base && s.id%5===0){
+      box(x-50,y+46,3,39,"#583d35");box(x-58,y+47,19,3,ink);
+      box(x-56,y+43,3,4,"#8aa4ab");box(x-44,y+43,3,4,"#8aa4ab");
+    }
+    label(x,y-9,secured?"OUTPOST":s.kind.toUpperCase());
     if(base) {
       box(x-14,y-55,2,25,ink);box(x-12,y-55,16,10,gold);
       box(x-12,y-47,16,2,"#e18638");
@@ -137,8 +194,18 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
       box(x-r+2,b,3,2,"#a3c64c");
     }
   }
+  for(const d of run.world.drops) if(visible(d)) block(d.x-4,d.y-5,9,8,"#e7e3cd");
+  for(const car of run.world.cars) if(visible(car)){
+    c.save();c.translate(Math.round(car.x),Math.round(car.y));c.rotate(Math.round(car.angle*4/Math.PI)*Math.PI/4);
+    for(const dx of [-12,6]) for(const dy of [-10,6]) box(dx,dy,7,5,ink);
+    block(-16,-9,33,19,car.condition>30?"#b9583c":"#77594a");
+    block(-10,-8,18,17,"#5d8892");box(-6,-7,9,15,"#dc905a");
+    for(const dy of [-7,5]) box(14,dy,3,3,gold);
+    c.restore();
+  }
   function figure(a:Point,coat:string,skin:string,flash:boolean,team?:Actor) {
-    const x=Math.round(a.x), y=Math.round(a.y),step=Math.floor(run.elapsed*6)%2;
+    const low=a===p && run.crouch;
+    const x=Math.round(a.x), y=Math.round(a.y)+(low?3:0),step=a===p&&!run.moving?0:Math.floor(run.elapsed*(low?4:8))%2;
     box(x-6,y,13,2,"#26353088");
     box(x-4,y-5,3,6-step,ink);box(x+2,y-5,3,5+step,ink);
     block(x-5,y-12,11,9,flash?"white":coat);
@@ -146,6 +213,8 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     box(x-5,y-20+step,11,4,ink);
     box(x-4,y-20+step,9,2,coat);
     box(x-3,y-14+step,2,2,ink);box(x+2,y-14+step,2,2,ink);
+    if(a===p && run.kit.shield) {box(x-8,y-8,2,6,"#89fff4");box(x+7,y-8,2,6,"#89fff4");}
+    if(a===p) { const side=Math.cos(run.facing)>0?-7:4; block(x+side,y-12,5,run.kit.bag?12:9,run.kit.bag?"#3f875a":"#a5744d"); }
     if(team) {
       const glow=gear[team===p?run.weapon:0].color;
       box(x+6,y-10,4,6,ink);box(x+7,y-12,2,6,glow);
@@ -159,8 +228,8 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
       box(-7,-24,e.hp*3,2,"#f96a50"); c.restore();
     } else figure(e,e.fast?"#bd3434":"#634460","#a8bf67",e.hit>0);
   }
-  if(run.buddy && run.buddy.hp) figure(run.buddy,"#22999a","#d2956b",run.buddy.hurt>0.7,run.buddy);
-  figure(p,"#407ecc","#ffbf87",p.hurt>0.7,p);
+  if(run.car<0 && run.buddy && run.buddy.hp) figure(run.buddy,"#22999a","#d2956b",run.buddy.hurt>0.7,run.buddy);
+  if(run.car<0) figure(p,"#407ecc","#ffbf87",p.hurt>0.7,p);
   for(const fx of run.effects) {
     const t=1-fx.ttl/0.26, item=gear[fx.weapon];
     const {x}=fx, y=fx.y-9;
@@ -180,6 +249,17 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     if(fx.impact && t>0.27) {
       for(let j=0;j<8;j++) box(fx.impact.x+Math.cos(j*0.785)*t*15,fx.impact.y-10+Math.sin(j*0.785)*t*15,2,2,j%2?gold:item.color);
     }
+  }
+  const night=Math.max(0,Math.min(1,(Math.abs(12-camp.hour)-5)/2));
+  if(night || run.weather==="Fog"){
+    const radius=run.flashlight || run.car>=0?138:58;
+    const light=c.createRadialGradient(p.x,p.y,9,p.x,p.y,radius);
+    light.addColorStop(0,"#ffe1a10a");
+    light.addColorStop(1,night?"rgba(13,16,49,"+night*0.77+")":"#d4e4e482");
+    c.fillStyle=light;c.fillRect(left,top,w+1,h+1);
+  }
+  if(run.weather==="Rain"){
+    for(let i=0;i<85;i++) box(left+(i*137+run.elapsed*34)%w,top+(i*43+run.elapsed*163)%h,1,5,"#d6ffff88");
   }
   if(run.pin) {
     const a=Math.atan2(run.pin.y-p.y,run.pin.x-p.x);

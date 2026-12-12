@@ -1,5 +1,5 @@
 export type MainTab = "shelter" | "map";
-export type Panel = "World map" | "Explore" | "People" | "Research" | "Menu" | "Log" | "Defense" | "Supplies";
+export type Panel = "Community" | "World map" | "Explore" | "People" | "Research" | "Menu" | "Log" | "Defense" | "Supplies";
 
 const tabs = [
   ["shelter", "Shelter", "M3 11L12 3L21 11V21H15V14H9V21H3Z"],

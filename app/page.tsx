@@ -2,10 +2,11 @@
 
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import Expedition, { Departure } from "../components/Expedition";
+import { allocateStorage, neighbors, recruit, simulateGroup, type Neighbor, type Colony, type Crop, type Project } from "../lib/community";
 import Atlas from "../components/Atlas";
-import { newRun, travel, type Point, type Run } from "../lib/field";
+import { blocked as blockedAt, sites, keepWorld, restoreWorld, type WorldSave, newRun, travel, type Point, type Run } from "../lib/field";
 import Perimeter from "../components/Perimeter";
-import { autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
+import { legacyKey, autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
 import { getActiveSlotWorker, specialtyBonus } from "../lib/gameLogic";
 import BaseStatus from "../components/BaseStatus";
 import BottomNav, { type Panel, type MainTab } from "../components/BottomNav";
@@ -44,7 +45,12 @@ export default function Home() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
-        setSession({ save: readCampaign(autoKey), blocked: false, id: 0 });
+        const prior=readCampaign(autoKey);
+        let protectedSave=false;
+        try {
+          if(prior && !prior.groups && !localStorage.getItem(legacyKey)) localStorage.setItem(legacyKey,JSON.stringify(prior));
+        } catch { protectedSave=true; }
+        setSession({save:prior, blocked:protectedSave, id:0});
       } catch {
         setSession({ save: null, blocked: true, id: 0 });
       }
@@ -55,8 +61,17 @@ export default function Home() {
   return <Game key={session.id} {...session} restore={save => setSession({ save, blocked: false, id: session.id + 1 })} />;
 }
 
-function Game({ save, blocked, restore }: { save: Campaign | null; blocked: boolean; restore: (save: Campaign) => void }) {
-  const [pin, mark] = useState<Point|null>(null);
+function Game({ save, blocked, restore }: { save: Campaign | null; blocked: boolean; restore: (save: Campaign|null) => void }) {
+  const [pin, mark] = useState<Point|null>(save?.pin ?? null);
+  const [field,setField]=useState<WorldSave|undefined>(save?.field);
+  const [groups,setGroups]=useState<Neighbor[]>(save?.groups??neighbors);
+  const [colonies,setColonies]=useState<Colony[]>(save?.colonies??[]);
+  const [projectsPending,setProjects]=useState<Project[]>(save?.projectsPending??[]);
+  const [crop,setCrop]=useState<Crop|null>(save?.crop??null);
+  const [lockers,setLockers]=useState<Record<string,ResourceMap>>(save?.lockers??{});
+  const [lost,setLost]=useState<string[]>(save?.lost ?? []);
+  const [water,setWater]=useState(save?.water ?? 40);
+  const [fieldPaused,setFieldPaused]=useState(!!save?.run);
   const [run, setRun] = useState<Run | null>(save?.run ?? null);
   const [research, setResearch] = useState(save?.research ?? 0);
   const [unlocked, setUnlocked] = useState<string[]>(save?.unlocked ?? []);
@@ -68,7 +83,7 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [minutes, setMinutes] = useState(save?.minutes ?? 8 * 60);
   const [missions, setMissions] = useState<Mission[]>(save?.missions ?? []);
-  const [speed, setSpeed] = useState(save ? 0 : 1);
+  const [speed, setSpeed] = useState(save && !save.run ? 0 : 1);
   const [barricade, setBarricade] = useState(save?.barricade ?? false);
   const [wallIntegrity, setWallIntegrity] = useState(save?.wallIntegrity ?? 100);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -80,9 +95,9 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
 
   const campaign = useMemo(() => ({
     slots, survivors, minutes, missions, barricade, wallIntegrity, baseLevel, basePath,
-    resources, availableMissions, log, research, unlocked, run,
+    resources, availableMissions, log, research, unlocked, run, field, pin, lost, water, groups, colonies, projectsPending, crop, lockers,
   }), [slots, survivors, minutes, missions, barricade, wallIntegrity, baseLevel, basePath,
-    resources, availableMissions, log, research, unlocked, run]);
+    resources, availableMissions, log, research, unlocked, run, field, pin, lost, water, groups, colonies, projectsPending, crop, lockers]);
 
   useEffect(() => {
     if (blocked) return;
@@ -93,10 +108,10 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
     }
   }, [campaign, blocked]);
 
-  function checkpoint(load: boolean) {
+  function checkpoint(load: boolean, key=checkpointKey) {
     try {
       if (load) {
-        const saved = readCampaign(checkpointKey);
+        const saved = readCampaign(key);
         if (!saved) return pushToast("No checkpoint yet.", "warning");
         if (window.confirm("Replace current progress with the saved checkpoint?")) restore(saved);
       } else {
@@ -122,7 +137,9 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   const storageCaps = useMemo(() => getStorageCaps(slots, baseLevel), [slots, baseLevel]);
   const roomProduction = useMemo(() => calculateRoomProduction(slots, survivors, basePath), [slots, survivors, basePath]);
   const defense = (unlocked.includes("steel") ? 6 : 0) + (barricade ? 12 : 0) + useMemo(() => calculateDefense(survivors, slots, basePath, baseLevel, wallIntegrity), [survivors, slots, basePath, baseLevel, wallIntegrity]);
-  const resourceRates = useMemo<ResourceMap>(() => ({ food: roomProduction.food * (unlocked.includes("hydro") ? 1.25 : 1) - survivors.length * 0.15, materials: roomProduction.materials * (unlocked.includes("mill") ? 1.4 : 1), ammo: roomProduction.ammo, fuel: roomProduction.fuel, medicine: roomProduction.medicine }), [roomProduction, survivors.length, unlocked]);
+  const powered = resources.fuel>0 && slots.some(s=>s.building?.name==="Generator" && getActiveSlotWorker(s,survivors));
+  const collectors=slots.reduce((n,s)=>n+(s.building?.name==="Water Collector"?s.building.level:0),0);
+  const resourceRates = useMemo<ResourceMap>(() => ({ food: roomProduction.food * (water>0?1:0.45) * (unlocked.includes("hydro") ? 1.25 : 1) - survivors.length * 0.15, materials: roomProduction.materials * (powered?1.25:1) * (unlocked.includes("mill") ? 1.4 : 1), ammo: roomProduction.ammo, fuel: roomProduction.fuel, medicine: roomProduction.medicine }), [roomProduction, survivors.length, unlocked, water, powered]);
 
   const farmingCount = slots.filter((slot) => ["Greenhouse", "Garden", "Water Collector"].includes(slot.building?.name ?? "") && slot.assignedSurvivorId).length;
   const guardCount = slots.filter((slot) => ["Watchtower", "Training Yard"].includes(slot.building?.name ?? "") && slot.assignedSurvivorId).length;
@@ -182,7 +199,44 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
     const prevMinutes = minutes;
     const nextMinutes = prevMinutes + 10;
     const currentTime = formatGameTime(nextMinutes);
-    if (!currentTime.minute) setResearch(prev => prev + hourly);
+    const away=(id:string)=>run?.player.id===id || run?.buddy?.id===id;
+    const complete=projectsPending.filter(job=>job.finish<=nextMinutes);
+    if(complete.length){
+      setSlots(prev=>prev.map(slot=>{
+        const job=complete.find(j=>j.slot===slot.id);
+        return job?{...slot,building:{...job.building,level:1}}:slot;
+      }));
+      setProjects(prev=>prev.filter(job=>job.finish>nextMinutes));
+      for(const job of complete) addEvent(currentTime.time+" - "+job.building.name+" ready.","success");
+    }
+    if (!currentTime.minute) {
+      setGroups(prev=>prev.map(g=>simulateGroup(g,nextMinutes)));
+      for(const g of groups) {
+        const after=simulateGroup(g,nextMinutes);
+        if(!g.deadline && after.deadline) addEvent(g.name+" needs "+after.request+". See Community.","warning");
+        if(g.deadline && !after.deadline) addEvent(g.name+" lost a member.","danger");
+      }
+      setColonies(prev=>prev.map(c=>({...c,stock:Math.min(40,c.stock+c.population),morale:Math.max(10,c.morale+(resources.food>0?0:-1))})));
+      if(colonies.length) setResources(prev=>payCost(prev,{food:colonies.length*0.5}));
+      setResearch(prev => prev + hourly);
+      setWater(prev=>Math.min(100,Math.max(0,prev+collectors*3+0.5-survivors.length*0.3)));
+      const world=run?.world ?? field?.world;
+      const enemies=run?.enemies ?? field?.enemies;
+      if(world?.posts.length) setResources(prev=>{
+        const next={...prev};
+        for(const id of world.posts) {
+          if(colonies.some(c=>c.site===id)) continue;
+          const s=sites[id];
+          if(!enemies?.some(e=>e.hp && Math.hypot(e.x-s.x,e.y-s.y)<90)) next[s.loot]+=1;
+        }
+        return clampResources(next,storageCaps);
+      });
+      if(!run && field) setField(prev=>prev && ({...prev,enemies:prev.enemies.map(e=>{
+        if(!e.hp || e.roam===undefined) return e;
+        const x=e.x+Math.sin(e.roam+nextMinutes/60)*8;
+        return blockedAt({x,y:e.y})?e:{...e,x};
+      })}));
+    }
     const active = availableMissions.filter(m => m.expiresAtMinute > nextMinutes);
     if (active.length < 3) setAvailableMissions(generateMapMissions(nextMinutes));
     else if (active.length !== availableMissions.length) setAvailableMissions(active);
@@ -214,7 +268,7 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
     }
 
     setSurvivors((prev) => prev.map((survivor) => {
-      if (survivor.assignment === "On Mission") return survivor;
+      if (away(survivor.id) || survivor.assignment === "On Mission") return survivor;
       const assignedSlot = slots.find((slot) => slot.assignedSurvivorId === survivor.id);
       let staminaChange = survivor.assignment === "Unassigned" ? 0.8 : -0.15;
       if (assignedSlot?.building?.name === "Garden" || assignedSlot?.building?.name === "Greenhouse") staminaChange = -0.3;
@@ -227,16 +281,24 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
           (role === "Watchtower" && survivor.specialty === "Guard") ||
           (role === "Infirmary" && survivor.specialty === "Medic")) staminaChange *= 1.25;
       const working = assignedSlot && survivor.stamina > 0 && staminaChange < 0;
-      return { ...survivor, experience: survivor.experience + (working ? 1 : 0), stamina: Math.max(0, Math.min(100, survivor.stamina + staminaChange)) };
+      const needs=survivor.needs??{hunger:0,thirst:0,fatigue:0,infection:0};
+      const resting=survivor.assignment==="Resting";
+      const morale=Math.max(0,Math.min(100,(survivor.morale??75)+(water && resources.food?0.05:-0.6)));
+      const updated={...needs,hunger:Math.max(0,Math.min(100,needs.hunger+(resources.food?-1:1))),
+        thirst:Math.max(0,Math.min(100,needs.thirst+(water?-1:1))),
+        fatigue:Math.max(0,Math.min(100,needs.fatigue+(resting?-3:working?0.3:-0.5)))};
+      return { ...survivor, needs:updated,morale, experience: survivor.experience + (working ? 1 : 0), stamina: Math.max(0, Math.min(100, survivor.stamina + staminaChange)) };
     }));
 
+    const patients=survivors.filter(s=>!away(s.id) && s.assignment!=="On Mission" && (s.health<100 || s.needs?.infection) && slots.some(slot=>slot.patientSurvivorId===s.id));
+    if(patients.length) setResources(prev=>payCost(prev,{medicine:patients.length*0.1}));
     setSurvivors((prevSurvivors) => prevSurvivors.map((survivor) => {
-      if (survivor.assignment === "On Mission" || survivor.health >= 100) return survivor;
+      if (away(survivor.id) || survivor.assignment === "On Mission" || (survivor.health >= 100 && !survivor.needs?.infection)) return survivor;
       const infirmarySlot = slots.find((slot) => slot.building?.name === "Infirmary" && slot.patientSurvivorId === survivor.id);
       if (!infirmarySlot) return survivor;
       const hasWorker = !!getActiveSlotWorker(infirmarySlot, survivors) && infirmarySlot.assignedSurvivorId !== survivor.id;
       const healingAmount = resources.medicine > 0 ? (hasWorker ? 2 : 1) : 0.1;
-      return { ...survivor, health: Math.min(100, survivor.health + healingAmount * (unlocked.includes("clinic") ? 2 : 1)) };
+      return { ...survivor, needs:survivor.needs && {...survivor.needs,infection:Math.max(0,survivor.needs.infection-(resources.medicine>=0.1?1:0))}, health: Math.min(100, survivor.health + healingAmount * (unlocked.includes("clinic") ? 2 : 1)) };
     }));
 
     if (currentTime.hour === 22 && currentTime.minute === 0) {
@@ -246,7 +308,7 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
       applyWallDamage(wallDamage, currentTime.time, roll);
       const cost = attack.success ? { ammo: 2 } : { ammo: 4, food: 6, materials: 5 };
       setResources(prev => payCost(prev, cost));
-      const home = survivors.filter(person => person.assignment !== "On Mission" && person.health > 15);
+      const home = survivors.filter(person => !away(person.id) && person.assignment !== "On Mission" && person.health > 15);
       const victim = !attack.success && home[Math.floor(roll() * home.length)];
       if (victim) {
         setSurvivors(prev => prev.map(person => person.id === victim.id
@@ -259,16 +321,18 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   });
 
   useEffect(() => {
-    if (!speed || run) return;
+    if (!speed || fieldPaused || !survivors.length) return;
     const interval = setInterval(() => tick(Math.random), 1500 / speed);
     return () => clearInterval(interval);
-  }, [speed, run]);
+  }, [speed, fieldPaused, survivors.length]);
 
   function buildInSlot(building: Building) {
     if ((building.research && !unlocked.includes(building.research)) || !selectedSlot || selectedSlot.type === "permanent" || building.type !== selectedSlot.type || !canAffordBuilding(resources, building)) return;
     setResources((prev) => clampResources(payBuildingCost(prev, building), storageCaps));
-    setSlots((prev) => prev.map((slot) => slot.id === selectedSlot.id ? { ...slot, building: { ...building, level: 1 }, assignedSurvivorId: null, patientSurvivorId: null } : slot));
-    addEvent(`${time} — Built ${building.name} in ${selectedSlot.label}.`, "success");
+    const duration=survivors.some(s=>s.assignment==="Engineering")?30:60;
+    setProjects(prev=>[...prev,{slot:selectedSlot.id,building,finish:minutes+duration}]);
+    if(!speed) setSpeed(1);
+    addEvent(`${time} — Building ${building.name}. Ready in ${duration} game minutes.`, "success");
     setSelectedSlot(null);
   }
 
@@ -334,30 +398,62 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
 
   function returnHome(trip: Run, rescue: boolean) {
     mark(trip.pin);
+    setFieldPaused(false);
+    const casualties=[trip.player,trip.buddy].filter(a=>a && a.hp<=0).map(a=>a!.id);
+    const names=survivors.filter(s=>casualties.includes(s.id)).map(s=>s.name);
+    if(names.length) {
+      setLost(prev=>[...prev,...names]);
+      setSlots(prev=>prev.map(s=>({...s,assignedSurvivorId:casualties.includes(s.assignedSurvivorId??"")?null:s.assignedSurvivorId,patientSurvivorId:casualties.includes(s.patientSurvivorId??"")?null:s.patientSurvivorId})));
+    }
+    if(rescue && !trip.inBase) for(const key of Object.keys(trip.bag) as ResourceKey[]) {
+      if(trip.bag[key]) trip.world.drops.push({x:trip.player.x,y:trip.player.y,key,count:trip.bag[key]});
+    }
+    setField(keepWorld(trip));
     setRun(null);
     setActiveTab("shelter");
     setSpeed(0);
     const haul = Object.values(trip.bag).reduce((sum, value) => sum + value, 0);
     if (!rescue) {
-      setResources(prev => {
-        const next = { ...prev };
-        for (const key of Object.keys(next) as ResourceKey[]) next[key] += trip.bag[key];
-        return clampResources(next, storageCaps);
-      });
+      const {next,extra}=allocateStorage(resources,trip.bag,storageCaps);
+      setResources(next);
+      setLockers(prev=>({...prev,[trip.player.id]:extra}));
     }
-    setSurvivors(prev => prev.map(s => {
+    setSurvivors(prev => prev.filter(s=>!casualties.includes(s.id)).map(s => {
       const actor = [trip.player, trip.buddy].find(a => a?.id === s.id);
-      if (!actor) return s;
+      if (!actor) return names.length?{...s,morale:Math.max(0,(s.morale??75)-10*names.length)}:s;
       return {
-        ...s, health: Math.max(15, actor.hp - (rescue ? 15 : 0)),
-        stamina: actor.stamina, experience: s.experience + trip.kills + (rescue ? 0 : trip.searched.length * 2),
+        ...s, health: Math.max(1, actor.hp - (rescue ? 15 : 0)), needs:actor===trip.player?trip.needs:s.needs,loadout:actor===trip.player?trip.weapon:s.loadout,
+        equipment:actor===trip.player?trip.kit:s.equipment,
+        stamina: actor.stamina, experience: s.experience + trip.kills + (rescue ? 0 : Math.max(0,trip.searched.length-(field?.searched.length??0)) * 2),
       };
     }));
+    if(names.length) addEvent(time+" - Lost "+names.join(", "),"danger");
     addEvent(time + (rescue ? " - Rescued. Supplies lost." : " - Returned with " + haul + " supplies before storage limits.") +
       " " + trip.kills + " zombies defeated.", rescue ? "warning" : "success");
   }
 
-  if (run) return <Expedition slots={slots} wall={wallIntegrity} hour={hour} initial={run} people={survivors} save={setRun} finish={returnHome} />;
+  function diplomacy(group:Neighbor,action:"help"|"trade"|"invite") {
+    const g={...group};
+    if(action==="help") {
+      if(!g.deadline || resources[g.request]<4) return;
+      setResources(prev=>payCost(prev,{[g.request]:4}));
+      g[g.request]+=4;g.deadline=0;g.trust+=2;
+    } else if(action==="trade") {
+      if(resources.food<5 || g.reserve<4 || resources.materials+4>storageCaps.materials) return;
+      setResources(prev=>({...prev,food:prev.food-5,materials:prev.materials+4}));
+      g.food+=5; g.reserve-=4; g.trust++;
+    } else {
+      if(g.people<2 || g.trust<2 || survivors.length>=beds) return;
+      const person=recruit(g);
+      setSurvivors(prev=>[...prev,person]);
+      g.trust-=2;g.recruits++;g.people--;
+      addEvent(person.name+" joined from "+g.name,"success");
+    }
+    setGroups(prev=>prev.map(a=>a.id===g.id?g:a));
+  }
+  const beds=4+slots.reduce((n,s)=>n+(s.building?.name==="Sleeping Quarters"?s.building.level*2:0),0);
+  const hasFarm=slots.some(s=>s.building?.name==="Garden" || s.building?.name==="Greenhouse");
+  if (run) return <Expedition groups={groups} colonies={colonies} paused={setFieldPaused} minutes={minutes} slots={slots} wall={wallIntegrity} hour={hour} initial={run} people={survivors} save={setRun} finish={returnHome} />;
 
   return (
     <main className="game-shell flex h-dvh flex-col bg-[#202932] text-zinc-100">
@@ -372,13 +468,14 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
             onClick={() => setSpeed(rate)}>{rate ? rate + "×" : speed ? "Pause" : "Paused"}</button>)}
         </div>
       </header>
+      {!survivors.length && <p className="text-center">Community lost. Load a checkpoint from Menu.</p>}
       {saveError && <p className="text-center text-xs text-red-300">Autosave unavailable</p>}
       {activeTab === "shelter" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-2xl space-y-2 px-2 pb-2">
             <TopBar compact={() => setPanel("Supplies")} resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} />
             <Perimeter minutes={minutes} defense={defense} wall={wallIntegrity} open={() => setPanel("Defense")} />
-            <ShelterView speed={speed} slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} hour={hour} openDefense={() => setPanel("Defense")} wallIntegrity={wallIntegrity} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase} />
+            <ShelterView construction={projectsPending} speed={speed} slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} hour={hour} openDefense={() => setPanel("Defense")} wallIntegrity={wallIntegrity} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase} />
           </div>
         </div>
       ) : <div className="relative min-h-0 flex-1"><MapView survivors={survivors} missions={missions} availableMissions={availableMissions} currentMinute={minutes} onStartMission={startMission} /></div>}
@@ -388,12 +485,69 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
         {panel === "Explore" && <Departure people={survivors} start={(player, buddy, inside) => {
           setPanel(null);
           const trip=newRun(player,buddy);
+          restoreWorld(trip,field);
+          if(lockers[player.id]) trip.bag={...lockers[player.id]};
+          setLockers(prev=>{const next={...prev};delete next[player.id];return next;});
+          if(player.equipment) trip.kit=structuredClone(player.equipment);
+          trip.weapon=player.loadout??0;
+          if(player.needs) trip.needs={...player.needs};
+          setSpeed(1);setFieldPaused(false);
+          const crew=[player.id,buddy?.id].filter(Boolean);
+          setSlots(prev=>prev.map(s=>({...s,assignedSurvivorId:crew.includes(s.assignedSurvivorId??"")?null:s.assignedSurvivorId,patientSurvivorId:crew.includes(s.patientSurvivorId??"")?null:s.patientSurvivorId})));
+          setSurvivors(prev=>prev.map(s=>crew.includes(s.id)?{...s,assignment:"Unassigned"}:s));
           trip.pin=pin;
           if(inside) travel(trip,true);
           setRun(trip);
         }} />}
-        {panel === "World map" && <Atlas pin={pin} mark={mark} />}
+        {panel === "Community" && <div className="space-y-4 text-sm">
+          <p>{survivors.length}/{beds} beds occupied &middot; {Math.floor(water)} water &middot; {powered?"Power on":"Power off"}</p>
+          {projectsPending.map(job=><p key={job.slot}>{job.building.name} ready in {job.finish-minutes}m</p>)}
+          <h3 className="font-bold text-amber-200">Kitchen garden</h3>
+          {!hasFarm?<p>Build a Garden or Greenhouse to plant bonus crops.</p>:crop?
+            <button className="action" disabled={minutes<crop.ready} onClick={()=>{
+              setResources(prev=>clampResources({...prev,food:prev.food+crop.yield},storageCaps));setCrop(null);
+            }}>{crop.name} / {minutes<crop.ready?(crop.ready-minutes)+"m to harvest":"Harvest "+crop.yield+" food"}</button>:
+            ["Radishes","Beans"].map((name,i)=><button className="action" key={name} disabled={water<4+i*2} onClick={()=>{
+              setWater(prev=>prev-4-i*2);
+              setCrop({name,planted:minutes,ready:minutes+180+i*300,yield:7+i*12});
+            }}>{name} / {4+2*i} water / {3+i*5}h</button>)}
+          <h3 className="font-bold text-amber-200">Radio network</h3>
+          {groups.map(g=><section key={g.id} className="space-y-2 rounded bg-white/5 p-3">
+            <button className="text-amber-200" onClick={()=>{mark({x:sites[g.id].x,y:sites[g.id].y});setPanel("World map");}}>{g.name} / {g.people} people / Trust {g.trust} &rarr;</button>
+            {g.people>0 && <>
+              {g.deadline>0 && <button className="action" disabled={resources[g.request]<4} onClick={()=>diplomacy(g,"help")}>Send 4 {g.request} / {g.deadline-minutes}m left</button>}
+              <button className="action" disabled={resources.food<5 || g.reserve<4 || resources.materials+4>storageCaps.materials} onClick={()=>diplomacy(g,"trade")}>Trade 5 food for 4 materials</button>
+              <button className="action" disabled={g.trust<2 || g.people<2 || survivors.length>=beds} onClick={()=>diplomacy(g,"invite")}>Recruit / 2 trust + free bed</button>
+            </>}
+          </section>)}
+          <h3 className="font-bold text-amber-200">Territory</h3>
+          {!field?.world.posts.length && <p>Clear a building, go inside and open Bag to claim it.</p>}
+          {field?.world.posts.map(id=>{
+            const c=colonies.find(item=>item.site===id), site=sites[id];
+            const unsafe=field.enemies.some(e=>e.hp && Math.hypot(e.x-site.x,e.y-site.y)<90);
+            return <div key={id} className="space-y-2"><p>{site.kind} #{id} / {unsafe?"Route blocked":site.loot+" route"}</p>
+              {!c?<button className="action" disabled={unsafe || resources.materials<20 || resources.food<10} onClick={()=>{
+                setResources(prev=>payCost(prev,{food:10,materials:20}));
+                setColonies(prev=>[...prev,{site:id,stock:0,population:2,morale:75}]);
+              }}>Found settlement / 20 mats + 10 food</button>:<>
+              <p>{c.population} settlers / Morale {c.morale} / 0.5 food per hour</p>
+              <button className="action" disabled={unsafe || !c.stock || resources[site.loot]>=storageCaps[site.loot]} onClick={()=>{
+                const amount=Math.min(c.stock,storageCaps[site.loot]-resources[site.loot]);
+                setResources(prev=>({...prev,[site.loot]:prev[site.loot]+amount}));
+                setColonies(prev=>prev.map(a=>a.site===id?{...a,stock:a.stock-amount}:a));
+              }}>Transfer {Math.floor(c.stock)} {site.loot}</button></>}
+            </div>;
+          })}
+        </div>}
+        {panel === "World map" && <Atlas groups={groups} colonies={colonies} enemies={field?.enemies} world={field?.world} searched={field?.searched} pin={pin} mark={mark} />}
         {panel === "Menu" && <div className="space-y-4">
+          {!survivors.length && <button className="action" onClick={()=>{if(window.confirm("Start a new community and replace the current autosave?")) restore(null);}}>Start new community</button>}
+          <details><summary>Recovery</summary>
+            <button className="action" onClick={()=>checkpoint(true,legacyKey)}>Load pre-update backup</button>
+          </details>
+          <p>Water {Math.floor(water)}/100 &middot; Power {powered?"on":"off"} &middot; Outposts {field?.world.posts.length??0}</p>
+          {!!lost.length && <p className="text-orange-200">Remembered: {lost.join(", ")}</p>}
+          <button className="action" onClick={() => setPanel("Community")}>Community / farms / territory</button>
           <button className="action" onClick={() => setPanel("World map")}>World map</button>
           <button className="action" onClick={() => setPanel("Research")}>Research / {research} RP</button>
           <button className="action" onClick={() => setPanel("Log")}>Event log</button>

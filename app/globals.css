@@ -127,3 +127,15 @@ button:focus-visible, summary:focus-visible { outline:2px solid #ffcf77; outline
 .field:has(.field-atlas) .field-top {display:none;}
 .field-atlas>.action {position:sticky;bottom:0;background:#392c30;}
 @media(max-height:500px) { .field-top .weapon-switch {top:45px;} .field .overflow-y-auto { touch-action:pan-y; } }
+
+.pack {width:min(100%,460px);display:grid;gap:12px;padding:10px;font:14px/1.45 monospace;}
+.pack h2 {color:#ffd680;font-weight:bold;}
+.pack-line {display:flex;flex-wrap:wrap;align-items:center;gap:5px;border-top:1px solid #4a5050;padding-top:7px;}
+.pack-line b {margin-right:auto;text-transform:capitalize;}
+.field .pack-line button {padding:5px;font-size:12px;}
+.field .sneak {position:absolute;left:12px;bottom:calc(136px + env(safe-area-inset-bottom));font-size:11px;}
+.sneak[aria-pressed=true] {color:#8df7c6;}
+@media(pointer:coarse){.field-note {bottom:calc(190px + env(safe-area-inset-bottom));font-size:11px;max-width:85%;padding:4px;}}
+@media(max-width:480px){.field-top button {padding:5px;} .field-top>div {max-width:50%;font-size:10px;}}
+@media(max-height:520px){.field .field-note{bottom:5px;max-width:36%;} .field .sneak{bottom:128px;}}
+.field:has(.overflow-y-auto) {touch-action:pan-y;}

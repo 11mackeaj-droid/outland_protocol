@@ -93,3 +93,76 @@ test("each artifact has a distinct effect and attack animation",()=>{
     assert.equal(r.effects.length,0);
   }
 });
+
+import { context, fixtures, packAction, keepWorld, restoreWorld, claim, within } from "./lib/field.ts";
+import { allocateStorage, neighbors, simulateGroup, recruit } from "./lib/community.ts";
+
+test("enter through a door, search, secure and revisit without restocking",()=>{
+  const r=newRun(people[0]); r.enemies=[];
+  const s=sites[55];
+  Object.assign(r.player,{x:s.x,y:s.y+30});
+  assert.equal(context(r).label,"Open doors");
+  interact(r);
+  tick(r,0.5,{y:-1});
+  assert.ok(within(r.player,s));
+  tick(r,0.2,{x:-1,y:-1});
+  assert.equal(context(r).index,fixtures(s)[0].id);
+  interact(r);tick(r,1.4);
+  assert.equal(r.world.emptied.length,1);
+  r.bag.materials=5;claim(r);
+  assert.equal(r.world.posts[0],s.id);
+  const next=newRun(people[1]);restoreWorld(next,keepWorld(r));
+  assert.deepEqual(next.world,r.world);
+  assert.equal(next.enemies.length,0);
+});
+
+test("search cancels when moving; quiet searches take longer",()=>{
+  const r=newRun(people[0]);r.enemies=[];
+  const s=sites[2];r.world.doors.push(s.id);
+  Object.assign(r.player,{x:s.x-11,y:s.y-12});
+  r.crouch=true;interact(r);
+  assert.equal(r.task.duration,2.6);
+  tick(r,0.25,{x:1});
+  assert.equal(r.task,null);assert.equal(r.world.emptied.length,0);
+});
+test("car movement, storage, parking and round trip",()=>{
+  const r=newRun(people[0]);r.enemies=[];
+  Object.assign(r.player,{x:1130,y:1210});
+  interact(r); assert.equal(r.car,0);
+  r.bag.food=3;packAction(r,"store","food");
+  tick(r,1,{x:-1});interact(r);
+  assert.equal(r.car,-1);
+  assert.ok(r.world.cars[0].fuel<70);
+  const fresh=newRun(people[0]);restoreWorld(fresh,keepWorld(r));
+  assert.equal(fresh.world.cars[0].x,r.player.x);
+  assert.equal(fresh.world.cars[0].cargo.food,1);
+});
+test("storage overflow stays in the pack and requests can expire",()=>{
+  const empty=newRun(people[0]).bag;
+  const result=allocateStorage({...empty,food:73.5},{...empty,food:6},{...empty,food:75});
+  assert.equal(result.extra.food,5);
+  assert.equal(result.next.food,74.5);
+  const g=simulateGroup(neighbors()[0],60);
+  assert.ok(g.deadline);
+  assert.equal(simulateGroup(g,g.deadline).people,g.people-1);
+  assert.ok(recruit(g).name);
+});
+test("old expedition snapshots migrate without losing progress",()=>{
+  const r=newRun(people[0]);delete r.world;
+  r.searched=[4,5];r.version=2;r.kills=3;
+  const restored=resumeRun(r);
+  assert.deepEqual(restored.world.discovered,[4,5]);
+  assert.equal(restored.kills,3);
+});
+
+test("every site can be entered from the front and exited through the rear",()=>{
+  for(const site of sites.slice(0,100)) {
+    const r=newRun(people[0]);r.enemies=[];
+    Object.assign(r.player,{x:site.x,y:site.y+30});
+    assert.equal(context(r)?.label,"Open doors","door "+site.id);
+    interact(r);tick(r,0.5,{y:-1});
+    assert.ok(within(r.player,site),"entry "+site.id);
+    tick(r,0.55,{y:-1});
+    assert.ok(r.player.y<site.y-27,"exit "+site.id);
+  }
+});

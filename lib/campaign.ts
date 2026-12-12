@@ -1,4 +1,5 @@
-import type { Run } from "./field";
+import type { Neighbor, Colony, Project, Crop } from "./community";
+import type { Run, WorldSave, Point } from "./field";
 import type { BasePath, MapMission, Mission, ResourceMap, Slot, Survivor } from "./types";
 
 export const projects = [
@@ -11,6 +12,15 @@ export const projects = [
 
 export type Campaign = {
   run?: Run | null;
+  field?: WorldSave;
+  pin?: Point|null;
+  lost?:string[];
+  water?:number;
+  groups?:Neighbor[];
+  colonies?:Colony[];
+  projectsPending?:Project[];
+  crop?:Crop|null;
+  lockers?:Record<string,ResourceMap>;
   slots: Slot[];
   survivors: Survivor[];
   minutes: number;
@@ -27,6 +37,7 @@ export type Campaign = {
 };
 
 export const autoKey = "outland.v1.auto";
+export const legacyKey="outland.v1.preSurvival";
 export const checkpointKey = "outland.v1.checkpoint";
 
 export function readCampaign(key: string): Campaign | null {
@@ -38,7 +49,7 @@ export function readCampaign(key: string): Campaign | null {
     || !["none", "farmstead", "industrial", "fortified"].includes(data.basePath)
     || typeof data.barricade !== "boolean"
     || ![data.survivors, data.slots, data.missions, data.availableMissions, data.log, data.unlocked].every(Array.isArray)
-    || !data.survivors.length || !data.survivors.every(s => s.name && Number.isFinite(s.experience))
+    || (!data.survivors.length && !data.lost?.length) || !data.survivors.every(s => s.name && Number.isFinite(s.experience))
     || !data.slots.some(s => s.id === "command")
     || ![data.resources.food, data.resources.materials, data.resources.fuel, data.resources.ammo, data.resources.medicine].every(Number.isFinite)) {
     throw new Error("Invalid campaign");

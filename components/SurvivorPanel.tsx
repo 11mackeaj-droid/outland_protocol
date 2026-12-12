@@ -37,6 +37,8 @@ export default function SurvivorPanel({ survivors }: Props) {
             <div><p className="font-bold">{survivor.name}</p><p className="text-xs text-zinc-500">{survivor.specialty} / Rank {skillLevel(survivor)}</p></div>
             <span className="rounded-full bg-zinc-800 px-2 py-1 text-xs text-zinc-300">{survivor.assignment}</span>
           <span className="text-xs text-zinc-300">{Math.floor(survivor.health)} HP<br/>{Math.floor(survivor.stamina)} STA</span></summary>
+          <p className="text-sm">{survivor.biography} Morale {Math.floor(survivor.morale??75)}%</p>
+          {survivor.needs && <p className="text-xs">{Object.entries(survivor.needs).map(([k,v])=>k+" "+Math.round(v)).join(" / ")}</p>}
           <p className="mt-2 text-sm text-amber-200">{traits[survivor.specialty]}</p>
           <p className="mt-1 text-xs text-zinc-300">Rank {skillLevel(survivor)} / 5 {skillLevel(survivor) < 5 && " - " + survivor.experience % 24 + " / 24 XP"}</p>
           <div className="mt-3 grid gap-2">
