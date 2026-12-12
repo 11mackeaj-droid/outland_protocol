@@ -4,7 +4,8 @@ import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import Expedition, { Departure } from "../components/Expedition";
 import { allocateStorage, neighbors, recruit, simulateGroup, type Neighbor, type Colony, type Crop, type Project } from "../lib/community";
 import Atlas from "../components/Atlas";
-import { nextStoryChapter, gear, blocked as blockedAt, sites, keepWorld, restoreWorld, type WorldSave, newRun, type Point, type Run } from "../lib/field";
+import {eastPlots,sharedTime} from "../lib/community";
+import { march, nextStoryChapter, gear, blocked as blockedAt, sites, keepWorld, restoreWorld, type WorldSave, newRun, type Point, type Run } from "../lib/field";
 import TitleScreen from "../components/TitleScreen";
 import CampWalk from "../components/CampWalk";
 import {Portrait,Family} from "../components/CommunityLife";
@@ -176,6 +177,10 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
 
   const storageCaps = useMemo(() => getStorageCaps(slots, baseLevel), [slots, baseLevel]);
   const roomProduction = useMemo(() => calculateRoomProduction(slots, survivors, basePath), [slots, survivors, basePath]);
+  const swarm=(run?.enemies??field?.enemies??[]).filter(e=>e.hp && e.swarm);
+  const destination=swarm[0]?.swarm?.target??-1;
+  const pressure=!sandbox && destination<0?swarm.length*2:0;
+  const expanded=slots.some(s=>s.id==="east-hall");
   const defense = (unlocked.includes("steel") ? 6 : 0) + (barricade ? 12 : 0) + useMemo(() => calculateDefense(survivors, slots, basePath, baseLevel, wallIntegrity), [survivors, slots, basePath, baseLevel, wallIntegrity]);
   const power=resources.fuel>0?Math.max(0,...outputs.map(o=>o.power||0)):0;
   const powered=power>0;
@@ -247,6 +252,23 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
     }
     const currentTime = formatGameTime(nextMinutes);
     const away=(id:string)=>run?.player.id===id || run?.buddy?.id===id;
+    if(!run && nextMinutes>=1920 && (nextMinutes%1440>=480 && nextMinutes%1440<=1320)){
+      setField(prev=>{
+        const saved=prev??keepWorld(newRun(survivors[0]));
+        return {...saved,enemies:march(saved.enemies,nextMinutes,saved.world.posts)};
+      });
+    }
+    if(nextMinutes>=1920 && nextMinutes%1440===480) addEvent("Horde spotted. Open the world map to see its route.","warning");
+    if(nextMinutes%1440===1080){
+      for(const s of slots){
+        const pair=workers(s,survivors);
+        if(pair.length!==2 || !s.building) continue;
+        const clash=resources.food<5 || water<5 || roll()<0.2;
+        const message=clash?"Argued over duties":"Shared a shift";
+        setSurvivors(prev=>sharedTime(prev,pair[0].id,pair[1].id,clash?-2:1,message));
+        addEvent(pair[0].name+" and "+pair[1].name+(clash?" clashed at ":" bonded at ")+s.building.name,clash?"warning":"success");
+      }
+    }
     const complete=projectsPending.filter(job=>job.finish<=nextMinutes);
     if(complete.length){
       setSlots(prev=>prev.map(slot=>{
@@ -325,7 +347,7 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
       const updated={...needs,hunger:Math.max(0,Math.min(100,needs.hunger+(resources.food?-1:1))),
         thirst:Math.max(0,Math.min(100,needs.thirst+(water?-1:1))),
         fatigue:Math.max(0,Math.min(100,needs.fatigue+(resting?-3:working?0.3:-0.5)))};
-      return { ...survivor, needs:updated,morale, experience: survivor.experience + (working ? 1 : 0), stamina: Math.max(0, Math.min(100, survivor.stamina + staminaChange)) };
+      return { ...survivor, needs:updated,morale, experience: survivor.experience + (working ? ((survivor.loyalty??50)>=70?2:1) : 0), stamina: Math.max(0, Math.min(100, survivor.stamina + staminaChange)) };
     }));
 
     const patients=survivors.filter(s=>!away(s.id) && s.assignment!=="On Mission" && (s.health<100 || s.needs?.infection) && slots.some(slot=>slot.patientSurvivorId===s.id));
@@ -339,7 +361,14 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
     }));
 
     if (!sandbox && currentTime.hour === 22 && currentTime.minute === 0) {
-      const attack = resolveNightAttack(defense, raidForecast(minutes, defense).power);
+      if(swarm.length && destination>=0){
+        const loss=swarm.length*2;
+        if(colonies.some(c=>c.site===destination)){
+          setColonies(prev=>prev.map(c=>c.site===destination?{...c,stock:Math.max(0,c.stock-loss),morale:Math.max(10,c.morale-loss)}:c));
+        }else setResources(prev=>payCost(prev,{[sites[destination].loot]:swarm.length}));
+        addEvent("Horde hit "+sites[destination].kind+" #"+destination+". Supplies lost.","danger");
+      }
+      const attack = resolveNightAttack(defense, raidForecast(minutes, defense).power+pressure);
       setBarricade(false);
       const wallDamage = attack.success ? 5 + Math.floor(roll() * 8) : 18 + Math.floor(roll() * 18);
       applyWallDamage(wallDamage, currentTime.time, roll);
@@ -482,6 +511,10 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
         stamina: actor.stamina, experience: s.experience + trip.kills + (rescue ? 0 : Math.max(0,trip.searched.length-(field?.searched.length??0)) * 2),
       };
     }));
+    const buddy=trip.buddy;
+    if(buddy && trip.departed && !rescue && buddy.hp && trip.player.hp && (trip.kills || trip.searched.length>(field?.searched.length??0))){
+      setSurvivors(prev=>sharedTime(prev,trip.player.id,buddy.id,2,"Made it back from a supply run"));
+    }
     if(names.length) addEvent(time+" - Lost "+names.join(", "),"danger");
     addEvent(time + (rescue ? " - Rescued. Supplies lost." : " - Returned with " + haul + " supplies before storage limits.") +
       " " + trip.kills + " zombies defeated.", rescue ? "warning" : "success");
@@ -531,7 +564,7 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
           <span>STA {Math.floor(leader?.stamina??0)} <progress aria-label="Stamina" max="100" value={leader?.stamina??0}/></span>
           <span>Haven L{baseLevel} / D{day} {speed?time:"Paused"}</span></button>
         <button onClick={()=>setPanel("Bag")}>Bag</button>
-        <button onClick={()=>setPanel("World map")}>Map</button>
+        <button onClick={()=>setPanel("World map")}>{swarm.length?"Map !":"Map"}</button>
         <button onClick={()=>setPanel("Menu")}>Menu</button>
       </div>
       {mode==="Story" && <button className="journal-link" onClick={()=>setPanel("Journal")}>Last Light / {story[chapter][0]}</button>}
@@ -577,6 +610,12 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
           setRun(trip);
         }} />}
         {panel === "Community" && <div className="space-y-4 text-sm">
+          {!expanded && <button className="action" disabled={!sandbox && (survivors.length<2 || resources.materials<40)} onClick={()=>{
+            if(!sandbox) setResources(prev=>payCost(prev,{materials:40}));
+            setSlots(prev=>[...prev,...eastPlots]);
+            addEvent("East gate open. Follow the path east of the lodge.","success");
+          }}>Open East Meadow / {sandbox?"Free":"2 survivors + 40 mats"} / 3 plots</button>}
+          {expanded && <p>East Meadow open &middot; Walk east along the path below the lodge.</p>}
           <Family people={available} family={family} minutes={minutes} ready={occupied<beds && resources.food>=12 && water>=8} start={f=>{setFamily(f);setResources(r=>payCost(r,{food:12}));setWater(w=>w-8)}}/>
           <p>{occupied}/{beds} beds used &middot; {Math.floor(water)} water &middot; {powered?"Power on":"Power off"}</p>
           {projectsPending.map(job=><p key={job.slot}>{job.building.name} ready in {job.finish-minutes}m</p>)}
@@ -661,11 +700,13 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
               })}
             </div>
         </>}
-        {panel === "Defense" && <BaseStatus minutes={minutes} defense={defense} wallIntegrity={wallIntegrity} materials={resources.materials} ready={barricade} brace={braceWall} onRepairWall={repairWall} />}
+        {panel === "Defense" && <><p>Horde pressure +{pressure} to raid strength</p><BaseStatus minutes={minutes} defense={defense} pressure={pressure} wallIntegrity={wallIntegrity} materials={resources.materials} ready={barricade} brace={braceWall} onRepairWall={repairWall} /></>}
         {panel === "Supplies" && <><h2 className="mb-3 text-lg font-bold text-amber-200">Haven / Level {baseLevel} &middot; Day {day} {time}</h2>
         <div className="grid grid-cols-2 gap-2 mb-4 text-sm">{["Beds "+occupied+"/"+beds,"Water "+Math.floor(water)+"/100","Defense "+defense,"Wall "+wallIntegrity+"%","Power "+(powered?"+"+power+"%":"off"),"Research +"+hourly+"/hr","On duty "+slots.flatMap(s=>workers(s,survivors)).length,"Building "+projectsPending.length].map(t=><span key={t} className="rounded-lg bg-zinc-800 p-3">{t}</span>)}</div>
         <TopBar resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} /><button className="action mt-4" onClick={()=>setPanel("Community")}>Community</button></>}
-        {panel === "People" && <><div className="mb-3 grid grid-cols-2 gap-2">{available.map(s=><button key={s.id} className="action" onClick={()=>{setWalker(s.id);setPanel(null);}}>Play as {s.name}</button>)}</div><SurvivorPanel survivors={survivors} /></>}
+        {panel === "People" && <><div className="mb-3 grid grid-cols-2 gap-2">{available.map(s=><button key={s.id} className="action" onClick={()=>{setWalker(s.id);setPanel(null);}}>Play as {s.name}</button>)}</div><SurvivorPanel survivors={survivors} slots={slots} complete={id=>{
+          setSurvivors(prev=>prev.map(p=>p.id===id?{...p,storyDone:true,loyalty:Math.min(100,(p.loyalty??50)+20)}:p));
+        }} /></>}
         {panel === "Log" && <EventLog log={log} farmingCount={farmingCount} guardCount={guardCount} medicalCount={medicalCount} engineeringCount={engineeringCount} />}
       </SideDrawer>
       {help && <Guide close={()=>showHelp(false)}/>}

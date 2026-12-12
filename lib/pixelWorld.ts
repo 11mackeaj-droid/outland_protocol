@@ -88,16 +88,36 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
       box(x-1,y-19,3,10,ink);
       return;
     }
+    const level=slot.building?.level??1;
+    if(level>=2){
+      // Raised stone foundation and a striped porch.
+      block(x-24,y-5,49,10,"#787683");
+      for(let j=0;j<6;j++) box(x-23+j*8,y+1,7,3,"#c2b7a0");
+      block(x-12,y+3,25,4,sand);
+    }
+    if(level>=3){
+      block(x+19,y-40,3,37,timber);
+      for(let j=0;j<12;j++) box(x+21-j,y-39+Math.sin(frame/3+j/3),1,8,j%5===0?gold:"#cc5235");
+      block(x-25,y-12,6,12,timber);block(x-26,y-17,8,7,gold);
+    }
     if(name==="Garden") {
       block(x-22,y-28,45,30,"#8f503b");
+      if(level>=2){
+        block(x-24,y-33,49,5,"#639eaf");
+        for(let j=0;j<5;j++) box(x-17+8*j,y-29+frame%6,1,3,"#abebfa");
+      }
       for(let row=0;row<3;row++) for(let j=0;j<5;j++) {
         const a=x-17+j*8,b=y-24+row*9;
-        box(a-2,b+2,7,2,"#542f2c"); box(a,b,4,3,"#ff9a32");
+        box(a-2,b+2,7,2,"#542f2c"); box(a,b,4,3,level>=3?"#ff5541":"#ff9a32");
         box(a-2,b-3,4,4,"#3b773d"); box(a+2,b-4,3,5,"#b3dc40");
       }
       return;
     }
     if(name==="Water Collector" || name==="Training Yard") {
+      if(level>=2) {
+        block(x-23,y-31,47,7,name==="Training Yard"?"#a73f2e":"#4286a4");
+        for(let j=0;j<5;j++) box(x-21+j*9,y-30,5,5,sand);
+      }
       for(const dx of [-15,0,15]) {
         block(x+dx-2,y-19,4,20,timber);
         block(x+dx-7,y-24,15,16,name==="Training Yard"?"#da5339":"#659dc3");
@@ -106,7 +126,7 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
       }
       return;
     }
-    const tower=name==="Watchtower", h=tower?31:21, w=tower?14:21;
+    const tower=name==="Watchtower", h=(tower?31:21)+Math.min(level-1,2)*4, w=tower?14:21;
     const color=roofs[name]??"#576989";
     block(x-w,y-h,w*2+1,h+1,timber);
     for(let j=0;j<h-2;j+=4) box(x-w+2,y-h+j+1,w*2-3,3,"#d89454");
@@ -141,6 +161,17 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
     if(name==="Infirmary") {
       box(x-5,y-26,11,3,"white");box(x-1,y-30,3,11,"white");
     }
+    if(level>=2){
+      for(const dx of [-w,w-2]) block(x+dx,y-h+3,4,h-2,"#976044");
+      for(let j=0;j<6;j++) block(x-12+j*4,y-17,5,6,j%2?sand:color);
+    }
+    if(level>=3){
+      for(const dx of [-w+4,w-8]) block(x+dx,y-h-7,6,7,gold);
+      block(x-18,y-4,12,5,"#49753b");
+      for(let j=0;j<3;j++) box(x-17+j*4,y-5,2,3,j===1?gold:"#f67575");
+    }
+    if(level>=4) for(const dx of [-24,20]) block(x+dx,y-39,5,39,"#b8ad98");
+    if(level>=5) block(x-5,y-h-22,11,7,gold);
     for(let i=1;i<(slot.building?.level??1);i++) box(x-w+2+i*4,y-h+1,3,2,gold);
   }
 
@@ -163,8 +194,9 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
     path(68,75,8,100);path(70,171,105,8);path(171,90,8,88);
     return;
   }
+  const east=slots.some(s=>s.id==="east-hall");
   for(let x=-4;x<256;x+=13) tree(x,19+rand(8));
-  for(let y=31;y<260;y+=14) { tree(3,y);tree(237,y); }
+  for(let y=31;y<260;y+=14) { tree(3,y);if(!east) tree(237,y); }
   path(79,47,12,182);path(149,47,12,182);
   for(const y of [82,154,222]) path(41,y,158,10);
   path(114,124,12,126);
@@ -176,6 +208,18 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
     }
   }
   for(const x of [14,222]) for(let y=25;y<241;y+=8) block(x,y,5,9,timber);
+  if(east){
+    box(240,0,100,250,"#8cb94e");
+    for(let i=0;i<170;i++) box(241+rand(96),rand(250),2,2,i%7?"#78a94a":gold);
+    for(let x=241;x<345;x+=13) tree(x,19+rand(8));
+    for(let j=0;j<13;j++) for(const y of [20,234]) block(222+j*8,y,8,10,timber);
+    for(let y=25;y<241;y+=8) block(320,y,6,9,timber);
+    for(let j=0;j<14;j++) tree(333,39+j*15);
+    path(198,153,89,17);path(245,77,10,154);
+    for(const y of [82,222]) path(248,y,40,9);
+    for(const y of [146,170]) block(221,y,8,9,sand);
+    for(const y of [146,170]) block(222,y-4,6,6,gold);
+  }
   tree(32,123);tree(206,125);tree(181,118);
   // Canvas tent, guy ropes and a clothesline beside the lodge.
   for(let j=0;j<17;j++){
@@ -197,22 +241,50 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
   flame(190,144);
   if(wall<=50) flame(75,29);
   for(const slot of slots) facility(...plots[slot.id],slot);
-  if(hour>=20 || hour<5) box(0,0,240,250,"#19185377");
-  else if(hour>=17 || hour<7) box(0,0,240,250,"#d852322e");
+  if(hour>=20 || hour<5) box(0,0,east?340:240,250,"#19185377");
+  else if(hour>=17 || hour<7) box(0,0,east?340:240,250,"#d852322e");
   for(const x of [78,160]) for(const y of [81,153,221]){
     block(x-1,y-9,3,10,timber);
     if(hour>=17 || hour<7) box(x-6,y-13,13,13,"#ffbf5133");
     block(x-2,y-11,5,6,gold);
   }
-  const patrol = [85,155,85,155];
+  const clock=Math.floor(hour);
+  const meal=clock===7 || clock===12 || clock===18;
+  const night=clock>=22 || clock<6;
   people.forEach((p,i)=>{
     if(p.assignment==="On Mission") return;
     const room=slots.find(s=>s.assistantId===p.id || s.assignedSurvivorId===p.id || s.patientSurvivorId===p.id);
-    const phase = Math.abs((frame*2+i*16)%64-32);
-    if(room) {
+    const phase=Math.abs((frame+i*13)%40-20);
+    const asleep=room?.patientSurvivorId===p.id || p.assignment==="Resting" || (night && p.assignment!=="Guard Duty");
+    if(asleep){
+      const bunk=room?.patientSurvivorId===p.id?room:slots.find(s=>s.building?.name==="Sleeping Quarters");
+      const [bx,by]=bunk?plots[bunk.id]:[49,131];
+      const x=bx-17+(i%4)*11,y=by+8+Math.floor(i/4)*9;
+      block(x,y,10,7,"#695882");box(x+1,y+1,3,4,"#f8d6a3");
+      const z=y-3-(frame+i)%6;
+      box(x+6,z,4,1,"white");box(x+7,z+1,2,1,"white");box(x+6,z+2,4,1,"white");
+    } else if(meal || (clock>=19 && clock<22 && p.assignment!=="Guard Duty")){
+      const x=169+(i%4)*13,y=153+Math.floor(i/4)*13;
+      person(x,y,i);
+      if(meal){
+        block(x+2,y-6+Number(phase>10)*3,7,4,sand);box(x+3,y-7+Number(phase>10)*3,5,2,"#fd793f");
+      }else if(phase<10){
+        block(x-5,y-25,12,7,"#fff3ca");
+        for(let j=0;j<3;j++) box(x-3+j*3,y-22,2,1,ink);
+      }
+    }else if(room){
       const [x,y]=plots[room.id];
-      person(x+Math.round(phase/2)-8,y+26,i);
-    } else person(patrol[i%4]+Math.floor(i/4)*5,(i<2?92:160)+phase,i);
+      const workerX=x+(room.assistantId===p.id?10:-10)+Math.round(phase/3)-3;
+      person(workerX,y+21,i);
+      if(p.assignment==="Farming"){
+        block(workerX+3,y+14,7,5,"#4789ac");
+        box(workerX+10,y+14+frame%6,2,3,"#95e8ff");
+      }else if(p.assignment==="Medical"){
+        box(workerX+4,y+12,7,7,"white");box(workerX+5,y+15,5,1,"red");box(workerX+7,y+13,1,5,"red");
+      }else if(p.assignment==="Engineering"){
+        for(let j=0;j<3;j++) box(workerX+6+j*2,y+12-(frame+j*3)%8,1,2,gold);
+      }else block(workerX+2,y+7,8,4,"#788d8f");
+    }else person(i%2?155:85,92+(i%3)*41+phase,i);
   });
   for(let i=0;i<(hour>=21||hour<5?5:2);i++) person(32+i*39+Math.abs(frame%36-18),17,i,true);
 }

@@ -13,6 +13,8 @@ type Props = {
 };
 
 export default function Atlas({groups,colonies,enemies,world,position=gate,searched=[],pin,mark}:Props) {
+  const swarm=enemies?.filter(e=>e.hp && e.swarm)??[];
+  const target=sites[swarm[0]?.swarm?.target??-1];
   const [zoom,setZoom]=useState(1);
   const region=regions[regionIndex(position.x,position.y)];
   const dest=pin && regions[regionIndex(pin.x,pin.y)];
@@ -50,11 +52,16 @@ export default function Atlas({groups,colonies,enemies,world,position=gate,searc
       {colonies?.map(a=><rect key={"town"+a.site} x={sites[a.site].x-68} y={sites[a.site].y-68} width="136" height="136" fill="#121e19" stroke="#c6ffab" strokeWidth="14"/>)}
       {world?.posts.map(id=><circle key={id} cx={sites[id].x} cy={sites[id].y} r="50" stroke="#25342a" strokeWidth="10" fill="#73ff78"/>)}
       {world?.cars.filter(car=>distance(car,position)<240).map((car,i)=><rect key={i} x={car.x-18} y={car.y-18} width="36" height="36" fill="white" stroke="#25342a" strokeWidth="10"/>)}
+      {!!swarm.length && <g pointerEvents="none">
+        <line x1={swarm[0].x} y1={swarm[0].y} x2={target?.x??1200} y2={target?.y??1200} stroke="#ff725a" strokeWidth="17" strokeDasharray="30 22"/>
+        {swarm.map(e=><circle key={e.swarm!.index} cx={e.x} cy={e.y} r="28" fill="#ff5446" stroke="#5e1730" strokeWidth="8"/>)}
+      </g>}
       {pin && <><line x1={position.x} y1={position.y} x2={pin.x} y2={pin.y} stroke="#fff" strokeDasharray="32 22" strokeWidth="15"/>
         <circle cx={pin.x} cy={pin.y} r="63" fill="#ff5984" stroke="#47182f" strokeWidth="20"/></>}
       <circle cx={position.x} cy={position.y} r="46" fill="#43ffff" stroke="#19263b" strokeWidth="21"/>
     </svg></div>
     <p><b className="text-cyan-300">You</b> / <b className="text-orange-300">Lodge</b> / <b className="text-amber-200">Supplies</b> / <b className="text-green-300">Outposts</b></p>
+    {!!swarm.length && <p className="text-orange-200">Horde of {swarm.length} heading for {target?landmarks[target.id]??target.kind:"Haven"} by 22:00. Follow the red trail.</p>}
     <p>Triangles mark neighbors. Yellow means aid needed. Red dots mark local threats.</p>
     {site && groups?.filter(g=>g.id===site.id).map(g=><p key={g.id}>{g.name} / Trust {g.trust} / {g.deadline?"Needs "+g.request:"No request"}</p>)}
     {dest && pin ? <div>

@@ -5,6 +5,12 @@ import {projects} from "../lib/campaign";
 const topics=[
   ["Your first day","Walk to a + plot in the upper row of Haven. Choose Build exterior, plant a Garden, then go back after construction and assign your founder (Farmers grow more). Check supplies by tapping the clock. A Water Collector and a staffed Watchtower help keep the camp running.",
    "Tap Travel or walk south between the indoor plots to the gate. Pick someone rested and take a companion. Search a gold crate, then follow the lodge heading home. At the gate use Return home to unload. Check Menu > Defense before 22:00."],
+  ["East Meadow and daily life","In Menu > Community, open East Meadow with two survivors and 40 materials. Sandbox opens it free. Follow the road east just below the lodge to find two outdoor plots and one indoor plot.",
+    "Watch the crew gather for meals at 07:00, noon and 18:00. Evening chats end at 22:00. Guards keep watch at night. These routines do not interrupt production."],
+  ["Friends, rivals and loyalty","At 18:00 two workers sharing a room can bond or clash. Keep at least 5 food and 5 water to avoid guaranteed arguments. Returning safely together after searching a site or defeating an enemy improves their bond.",
+    "Open Crew and expand a name to see relationships. Assign that survivor to the building named in their story, then return here to finish it. Loyalty of 70 or higher doubles work XP."],
+  ["Roaming hordes","From Day 2, check Map at 08:00. A red trail shows where the orange-clad horde is going. Intercept them outside Haven. Defeated members stay down.",
+    "At 22:00 each remaining member adds 2 raid power at Haven or costs supplies at the targeted outpost. Settlements can lose stock and morale. Sandbox skips the losses."],
   ["Touch and keyboard controls","Touch any open spot on the left half and drag to move. Lift to stop. Keep that thumb down while the other holds Run or Strike. Crouch toggles slow, quiet movement. A nearby door, crate or car adds an action button.",
    "WASD or arrows move. Shift runs. E interacts. I opens Bag and M opens Map. Escape opens Menu in Haven or pauses the field. In the field, Space strikes, C crouches, Q cycles unlocked gear, R charges Star Core and F toggles the flashlight.",
    "Open II during exploration for sound, zoom, light, rescue and the world map. Maps and bags pause exploration. Close the menu to let camp projects advance."],

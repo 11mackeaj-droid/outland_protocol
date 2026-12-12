@@ -48,3 +48,32 @@ export function allocateStorage(resources:ResourceMap,bag:ResourceMap,caps:Resou
   }
   return {next,extra};
 }
+
+export const eastPlots:import("./types").Slot[]=[
+  {id:"east-garden",type:"exterior",label:"Orchard plot",building:null},
+  {id:"east-hall",type:"interior",label:"East hall",building:null},
+  {id:"east-farm",type:"exterior",label:"South meadow",building:null}
+];
+
+export function bondName(score:number){
+  return score>=5?"Close friends":score>=2?"Friends":score<0?"Rivals":"Acquaintances";
+}
+export function sharedTime(crew:Survivor[],a:string,b:string,delta:number,where:string){
+  const pair=crew.filter(p=>p.id===a || p.id===b);
+  if(pair.length!==2) return crew;
+  return crew.map(p=>{
+    if(!pair.includes(p)) return p;
+    const other=pair[0]===p?pair[1]:pair[0];
+    const score=Math.max(-5,Math.min(8,(p.bonds?.[other.id]??0)+delta));
+    const change=delta<0?-5:score>=2?4:2;
+    return {...p,bonds:{...p.bonds,[other.id]:score},memory:where+" with "+other.name+".",
+      morale:Math.max(0,Math.min(100,(p.morale??75)+change)),
+      loyalty:Math.max(0,Math.min(100,(p.loyalty??50)+change))};
+  });
+}
+export const wishes={
+  Farmer:["Seed library","My grandmother kept seeds in envelopes marked with the year. I want a shelf for hers.","Garden","The first envelope reads Year One, Haven."],
+  Guard:["The bell","We lost our last lookout in the fog. Let me hang a bell for those still finding their way.","Watchtower","The sound carries all the way down the valley."],
+  Medic:["Names on the wall","I used to count empty beds. I want to write down everyone who walks out well.","Infirmary","The first name on the wall is mine."],
+  Scavenger:["On the air","I still remember our old station call. Give me one evening to send it again.","Radio Room","Through the static someone whistled the rest of the tune."]
+};

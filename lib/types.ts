@@ -46,6 +46,10 @@ export type Survivor = {
   loadout?:number;
   legacyGear?:number;
   equipment?:import("./field").Run["kit"];
+  loyalty?:number;
+  bonds?:Record<string,number>;
+  memory?:string;
+  storyDone?:boolean;
   ancestry?:string[];
   biography?:string;
   health: number;

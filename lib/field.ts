@@ -2,6 +2,7 @@ import type { ResourceMap, Survivor } from "./types";
 
 export const plots: Record<string, [number, number]> = {
   "ext-1": [51, 63], "ext-3": [120, 63], "ext-2": [189, 63],
+  "east-garden":[281,65], "east-hall":[281,136], "east-farm":[281,204],
   command: [120, 136],
   "int-1": [51, 204], "int-3": [120, 204], "int-2": [189, 204],
 };
@@ -9,7 +10,7 @@ export const plots: Record<string, [number, number]> = {
 export type Point = { x: number; y: number };
 export type Site = Point & { id: number; kind: string; loot: keyof ResourceMap };
 export type Actor = Point & { id: string; hp: number; stamina: number; cooldown: number; hurt: number };
-export type Enemy = Point & { hp: number; fast: boolean; hit: number; brute?: boolean; roam?: number; last?:Point; alert?:number };
+export type Enemy = Point & { swarm?:{day:number;target:number;index:number}; hp: number; fast: boolean; hit: number; brute?: boolean; roam?: number; last?:Point; alert?:number };
 export const size = 2400;
 export const home = { x: 1200, y: 1200 };
 export const distance = (a:Point,b:Point) => Math.hypot(a.x-b.x,a.y-b.y);
@@ -171,10 +172,10 @@ export function reinforcements() {
   }
   return extra;
 }
-export function baseBlocked(p:Point) {
-  return p.x<23 || p.x>217 || p.y<35 || p.y>236 ||
+export function baseBlocked(p:Point,east=false) {
+  return p.x<23 || p.x>(east?316:217) || (p.x>217 && p.x<244 && (p.y<153 || p.y>170)) || p.y<35 || p.y>236 ||
     Object.values(plots).some(([x,y])=>Math.abs(p.x-x)<25 && p.y>=y-28 && p.y<y+6) ||
-    (p.y>108 && p.y<151 && (p.x<73 || p.x>173));
+    (p.y>108 && p.y<151 && (p.x<73 || (p.x>173 && p.x<218)));
 }
 function actor(s: Survivor, offset:number):Actor {
   return {id:s.id,x:gate.x+offset,y:gate.y,hp:s.health,stamina:s.stamina,cooldown:0,hurt:0};
@@ -186,7 +187,7 @@ export function newRun(leader:Survivor, companion?:Survivor) {
   enemies.push({x:1290,y:1210,hp:2,fast:false,hit:0});
   return {
     kit:{integrity:gear.map(()=>100),shield:0,cells:8,spares:8,bag:0},
-    sandbox:false,world:emptyWorld(), crouch:false, car:-1, facing:1, moving:false, flashlight:false,
+    east:false,sandbox:false,world:emptyWorld(), crouch:false, car:-1, facing:1, moving:false, flashlight:false,
     task:null as {id:number;time:number;duration:number; origin:Point}|null,
     noise:null as (Point & {until:number;radius:number})|null,
     needs:{hunger:0,thirst:0,fatigue:0,infection:0}, weather:"Clear", zoom:1,
@@ -264,8 +265,8 @@ export function step(r:Run, input:Controls, dt:number) {
     if(!r.moving) p.stamina=Math.min(100,p.stamina+dt*4);
     const walk=(a:Actor,x:number,y:number,pace:number)=>{
       const scale=pace*dt/Math.max(1,Math.hypot(x,y));
-      if(!baseBlocked({x:a.x+x*scale,y:a.y})) a.x+=x*scale;
-      if(!baseBlocked({x:a.x,y:a.y+y*scale})) a.y+=y*scale;
+      if(!baseBlocked({x:a.x+x*scale,y:a.y},r.east)) a.x+=x*scale;
+      if(!baseBlocked({x:a.x,y:a.y+y*scale},r.east)) a.y+=y*scale;
     };
     walk(p,input.x,input.y,sprint?78:46);
     if(b && b.hp>0 && distance(p,b)>14) {
@@ -586,4 +587,32 @@ function migrateLayout(r:Run){
   if(r.car>=0 && r.world.cars[r.car]) Object.assign(r.world.cars[r.car],{x:r.player.x,y:r.player.y});
   const id=legacy.findIndex(pt=>r.pin && distance(pt,r.pin)<2);
   if(id>=0) r.pin={x:sites[id].x,y:sites[id].y};
+}
+
+
+// Keep the same enemies through travel and autosaves. Local encounters stay
+// under the normal simulation until the player leaves the area.
+export function march(enemies:Enemy[],minutes:number,posts:number[],player?:Point){
+  const day=Math.floor(minutes/1440),clock=minutes%1440;
+  if(day<1 || clock<480 || clock>=1320) return enemies.filter(e=>!e.swarm);
+  const group=enemies.filter(e=>e.swarm?.day===day);
+  const target=group[0]?.swarm?.target??(day%2===0 && posts.length?posts[(day/2-1)%posts.length]:-1);
+  const dest=sites[target]??home;
+  const angle=Math.atan2(home.y-dest.y,home.x-dest.x)+(target<0?day*2.4:0);
+  const radius=72+(1320-clock)*0.55;
+  const members=group.length?group:Array.from({length:Math.min(10,4+day)},(_,index):Enemy=>({
+    x:0,y:0,hit:0,hp:2,fast:index%4===3,swarm:{day,target,index}
+  }));
+  const moved=members.map(e=>{
+    if(!e.hp || (player && group.length && distance(e,player)<170)) return e;
+    const i=e.swarm!.index;
+    for(let n=0;n<48;n++){
+      const a=angle+(n%2?-1:1)*n*0.065;
+      const along=radius+Math.floor(i/3)*14, across=(i%3-1)*16;
+      const pos={x:dest.x+along*Math.cos(a)-across*Math.sin(a),y:dest.y+along*Math.sin(a)+across*Math.cos(a)};
+      if(!blocked(pos) && (!player || distance(pos,player)>110)) return {...e,...pos};
+    }
+    return group.length?e:{...e,x:dest.x,y:dest.y+60};
+  });
+  return [...enemies.filter(e=>!e.swarm),...moved];
 }

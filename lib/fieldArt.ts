@@ -32,9 +32,10 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
       const margin=Math.min(view*0.32,span*zoom*0.4);
       return Math.round(Math.max(view-span*zoom-margin,Math.min(margin,center)));
     }
-    c.translate(offset(w,240,p.x),offset(h,250,p.y));
+    c.translate(offset(w,run.east?340:240,p.x),offset(h,250,p.y));
     c.scale(zoom,zoom);
     paintWorld(c,camp.slots,camp.people.filter(s=>s.id!==p.id && s.id!==run.buddy?.id),camp.hour,camp.wall,Math.floor(run.elapsed*6));
+    if(run.east) label(281,29,"EAST MEADOW");
     label(120,248,"EXIT");
     if(run.buddy && run.buddy.hp) figure(run.buddy,"#22999a","#d2956b",false,run.buddy);
     figure(p,"#407ecc","#ffbf87",false,p);
@@ -284,7 +285,7 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
       c.save(); c.translate(e.x,e.y); c.scale(1.45,1.45);
       figure({x:0,y:0},"#552847","#c29a63",e.hit>0);
       box(-7,-24,e.hp*3,2,"#f96a50"); c.restore();
-    } else figure(e,e.fast?"#bd3434":"#634460","#a8bf67",e.hit>0);
+    } else figure(e,e.swarm?"#ec643e":e.fast?"#bd3434":"#634460","#a8bf67",e.hit>0);
   }
   if(run.car<0 && run.buddy && run.buddy.hp) figure(run.buddy,"#22999a","#d2956b",run.buddy.hurt>0.7,run.buddy);
   if(run.car<0) figure(p,"#407ecc","#ffbf87",p.hurt>0.7,p);

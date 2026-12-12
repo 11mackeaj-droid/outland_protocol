@@ -231,3 +231,49 @@ test("the revised world preserves landmarks and old site progress",()=>{
   assert.deepEqual(next.world.posts,[16]);
   assert.deepEqual(next.searched,[16,55]);
 });
+
+import {march,baseBlocked,plots} from "./lib/field.ts";
+import {eastPlots,bondName,sharedTime} from "./lib/community.ts";
+
+test("East Meadow is gated until purchased and each plot has a connected approach",()=>{
+  assert.equal(baseBlocked({x:225,y:160}),true);
+  const visited=new Set(), queue=[[120,160]];
+  for(let i=0;i<queue.length;i++){
+    const [x,y]=queue[i],key=x+","+y;
+    if(visited.has(key)||baseBlocked({x,y},true)) continue;
+    visited.add(key);
+    queue.push([x+2,y],[x-2,y],[x,y+2],[x,y-2]);
+  }
+  for(const slot of eastPlots){
+    const [x,y]=plots[slot.id];
+    assert.ok(visited.has((x-1)+","+(y-y%2+16)));
+  }
+});
+test("hordes converge, retain casualties, reach outposts and disperse",()=>{
+  assert.equal(march([],480,[]).length,0);
+  const group=march([],1920,[]);
+  const origin=distance(group[0],gate);
+  group[0].hp=0;
+  let next=group;
+  for(let time=1930;time<2760;time+=10){
+    next=march(next,time,[]);
+    assert.ok(next.every(e=>!blocked(e)));
+    assert.equal(next.filter(e=>e.hp).length,4);
+  }
+  assert.ok(distance(next[1],gate)<origin);
+  assert.equal(march(next,2760,[]).length,0);
+  for(const site of sites.slice(0,100)){
+    const attack=march([],3360,[site.id]);
+    assert.ok(attack.every(e=>e.swarm.target===site.id && !blocked(e)));
+  }
+});
+test("friendships are mutual, can recover from rivalry and survive a save",()=>{
+  const [a,b]=people;
+  const rivals=sharedTime(people,a.id,b.id,-2,"Clash");
+  assert.equal(bondName(rivals[0].bonds[b.id]),"Rivals");
+  const crew=sharedTime(JSON.parse(JSON.stringify(rivals)),a.id,b.id,4,"Home");
+  assert.equal(bondName(crew[1].bonds[a.id]),"Friends");
+  assert.equal(crew[0].bonds[b.id],crew[1].bonds[a.id]);
+  assert.ok(crew[1].loyalty>rivals[1].loyalty);
+  assert.equal(people[0].bonds,undefined);
+});

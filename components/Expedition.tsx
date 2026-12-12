@@ -5,7 +5,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import Guide from "./Guide";
 import Pack from "./Pack";
 import Atlas from "./Atlas";
-import { unlockedGear, nextGear, maintain, context, packAction, parked, claim, capacity, localSite, within, atBaseGate, gear, regionIndex, regions, resumeRun, distance, gate, interact, nearby, step, type Run } from "../lib/field";
+import { march, unlockedGear, nextGear, maintain, context, packAction, parked, claim, capacity, localSite, within, atBaseGate, gear, regionIndex, regions, resumeRun, distance, gate, interact, nearby, step, type Run } from "../lib/field";
 import { drawField } from "../lib/fieldArt";
 import type { Slot, Survivor } from "../lib/types";
 
@@ -42,6 +42,7 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
   const canvas=useRef<HTMLCanvasElement>(null);
   const person=people.find(s=>s.id===initial.player.id)??people[0];
   const [start]=useState(()=>resumeRun(initial));
+  const lastMarch=useRef(-1);
   const simulation=useRef(start);
   function cycle() {
     const run=simulation.current;
@@ -99,12 +100,19 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
     if(mode==="play") {
       const down=(...codes:string[])=>Number(codes.some(key=>keys.current.has(key)));
       const before=run.elapsed, hp=run.player.hp;
+      run.east=slots.some(s=>s.id==="east-hall");
+      if(lastMarch.current!==minutes){
+        lastMarch.current=minutes;
+        run.enemies=march(run.enemies,minutes,run.world.posts,run.inBase?undefined:run.player);
+        save(structuredClone(run));
+      }
       run.weather=["Clear","Cloudy","Rain","Clear","Fog","Clear"][Math.floor(minutes/240)%6];
       step(run,{
         x:stick.current.x+down("KeyD","ArrowRight")-down("KeyA","ArrowLeft"),
         y:stick.current.y+down("KeyS","ArrowDown")-down("KeyW","ArrowUp"),
         sprint:!!down("ShiftLeft","ShiftRight"),attack:!!down("Space"),
       },dt);
+      if(run.kills!==initial.kills && run.enemies.some(e=>e.swarm)) save(structuredClone(run));
       if(enabled) {
         const beat=run.crouch?0.55:down("ShiftLeft","ShiftRight")?0.19:0.33;
         if(hp-run.player.hp>1) tone(95,0.32,0.18);
