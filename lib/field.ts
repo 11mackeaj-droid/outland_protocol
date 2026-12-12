@@ -33,6 +33,9 @@ export const gear = [
   {name:"Ember Claw",color:"#ffb849",cost:6,delay:0.38,reach:27,power:1,limit:1,description:"Fast single strikes"},
   {name:"Moon Arc",color:"#7fffee",cost:13,delay:0.65,reach:36,power:1,limit:4,description:"Sweeps up to four"},
   {name:"Star Core",color:"#efaaff",cost:19,delay:0.95,reach:70,power:2,limit:1,description:"Long-range star burst"},
+  {name:"Frost Bloom",color:"#91dfff",cost:16,delay:1.1,reach:42,power:1,limit:6,description:"Freezes a cluster for a moment"},
+  {name:"Echo Fang",color:"#fb8ca7",cost:11,delay:0.55,reach:23,power:2,limit:1,description:"Restores 3 HP on a defeat"},
+  {name:"Sun Bell",color:"#ffdf62",cost:24,delay:1.35,reach:48,power:2,limit:3,description:"Heavy pulse that pushes foes away"},
 ];
 const kinds = ["Farm","Clinic","Depot","Garage","Market","Station"];
 const goods: (keyof ResourceMap)[] = ["food","medicine","materials","fuel","food","ammo"];
@@ -94,8 +97,8 @@ export function newRun(leader:Survivor, companion?:Survivor) {
   })));
   enemies.push({x:1290,y:1210,hp:2,fast:false,hit:0});
   return {
-    kit:{integrity:[100,100,100],shield:0,cells:8,spares:8,bag:0},
-    world:emptyWorld(), crouch:false, car:-1, facing:1, moving:false, flashlight:false,
+    kit:{integrity:gear.map(()=>100),shield:0,cells:8,spares:8,bag:0},
+    sandbox:false,world:emptyWorld(), crouch:false, car:-1, facing:1, moving:false, flashlight:false,
     task:null as {id:number;time:number;duration:number; origin:Point}|null,
     noise:null as (Point & {until:number;radius:number})|null,
     needs:{hunger:0,thirst:0,fatigue:0,infection:0}, weather:"Clear", zoom:1,
@@ -113,7 +116,8 @@ export function resumeRun(saved:Run) {
     r.version=2; r.weapon=0; r.inBase=false; r.pin=null; r.effects=[];
     r.enemies.push(...reinforcements());
   }
-  r.kit??={integrity:[100,100,100],shield:0,cells:8,spares:8,bag:0};
+  r.kit??={integrity:gear.map(()=>100),shield:0,cells:8,spares:8,bag:0};
+  r.kit.integrity=gear.map((_,i)=>r.kit.integrity[i]??100);
   if(!r.world) {
     const defaults=emptyWorld();
     defaults.discovered=[...r.searched];
@@ -162,6 +166,7 @@ export type Controls={x:number;y:number;sprint:boolean;attack:boolean};
 export function step(r:Run, input:Controls, dt:number) {
   const p=r.player,b=r.buddy;
   r.elapsed+=dt;
+  if(r.sandbox) { p.hp=100; p.stamina=100;if(b) b.hp=100; r.kit.cells=8; r.kit.integrity.fill(100); }
   r.moving=!!(input.x||input.y);
   if(r.moving) r.facing=Math.atan2(input.y,input.x);
   const sprint=!r.crouch && input.sprint && p.stamina>1 && !!(input.x||input.y);
@@ -225,9 +230,13 @@ export function step(r:Run, input:Controls, dt:number) {
     r.effects.push({x:a.x,y:a.y,angle,ttl:0.26,weapon,impact:first?{x:first.x,y:first.y}:null});
     for(const target of targets) {
       target.hp=Math.max(0,target.hp-item.power);
-      target.hit=0.15;
-      if(!target.hp) r.kills++;
-      else move(target,target.x-a.x,target.y-a.y,6,r);
+      target.hit=weapon===3?1.4:0.15;
+      if(!target.hp) {
+        r.kills++;
+        if(weapon===4) a.hp=Math.min(100,a.hp+3);
+      } else {
+        for(let j=0;j<(weapon===5?3:1);j++) move(target,target.x-a.x,target.y-a.y,6,r);
+      }
     }
   }
   if(!r.departed) return;
@@ -252,7 +261,7 @@ export function step(r:Run, input:Controls, dt:number) {
       continue;
     }
     if(d>11) move(e,a.x-e.x,a.y-e.y,dt*(e.brute?17:e.fast?47:24),r);
-    else if(!a.hurt) {
+    else if(!a.hurt && !r.sandbox) {
       if(car && car.condition>0) car.condition=Math.max(0,car.condition-3);
       else if(a===p && r.kit.shield>0){r.kit.shield--;sound(r,70);}
       else { a.hp=Math.max(0,a.hp-(e.brute?16:9)); if(a===p){ r.task=null; r.needs.infection=Math.min(100,r.needs.infection+5); } }
@@ -452,4 +461,12 @@ export function maintain(r:Run,job:"repair"|"cell"|"shield"|"pack") {
   else if(job==="shield" && k.shield<3) k.shield=3;
   else return;
   r.bag.materials-=cost;
+}
+
+export function nextStoryChapter(chapter:number,trip:Run,prior?:WorldSave) {
+  if(chapter===0 && trip.searched.includes(55)) return 1;
+  if(chapter!==1 || !trip.bag.medicine) return chapter;
+  const supply=trip.searched.some(id=>sites[id]?.loot==="medicine" && !prior?.searched.includes(id));
+  const cabinet=trip.world.emptied.some(id=>!prior?.world.emptied.includes(id) && sites[Math.floor(id/3)]?.loot==="medicine");
+  return supply || cabinet ? 2 : chapter;
 }

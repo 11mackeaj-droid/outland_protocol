@@ -234,7 +234,15 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     const t=1-fx.ttl/0.26, item=gear[fx.weapon];
     const {x}=fx, y=fx.y-9;
     c.strokeStyle=item.color; c.lineWidth=3;
-    if(fx.weapon===2) {
+    if(fx.weapon>=3) {
+      const count=fx.weapon===3?12:fx.weapon===4?5:16;
+      for(let i=0;i<count;i++){
+        const a=fx.weapon===4?fx.angle+(i-2)*0.25:i*Math.PI*2/count+t*0.6;
+        const d=item.reach*(0.2+0.8*t);
+        box(x+Math.cos(a)*d-2,y+Math.sin(a)*d-2,4,4,item.color);
+        box(x+Math.cos(a)*d-1,y+Math.sin(a)*d-1,2,2,"white");
+      }
+    } else if(fx.weapon===2) {
       const d=fx.impact?Math.hypot(fx.impact.x-x,fx.impact.y-fx.y):item.reach;
       const k=d*Math.min(1,t*3);
       for(let j=0;j<6;j++) {

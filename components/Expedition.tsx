@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import Pack from "./Pack";
 import Atlas from "./Atlas";
-import { maintain, context, packAction, parked, claim, capacity, localSite, within, atBaseGate, gear, regionIndex, regions, resumeRun, travel, distance, gate, interact, nearby, step, type Run } from "../lib/field";
+import { maintain, context, packAction, parked, claim, capacity, localSite, within, atBaseGate, gear, regionIndex, regions, resumeRun, distance, gate, interact, nearby, step, type Run } from "../lib/field";
 import { drawField } from "../lib/fieldArt";
-import type { ResourceKey, Slot, Survivor } from "../lib/types";
+import type { Slot, Survivor } from "../lib/types";
 
-export function Departure({ people, start }: {people:Survivor[]; start:(p:Survivor,b:Survivor|undefined,inside:boolean)=>void}) {
+export function Departure({ people, start, sandbox }: {people:Survivor[]; sandbox:boolean; start:(p:Survivor,b?:Survivor)=>void}) {
   const eligible=people.filter(s=>s.assignment!=="On Mission" && s.health>25 && s.stamina>=20);
   const [id,choose]=useState("");
   const [friend,follow]=useState("");
@@ -27,16 +28,15 @@ export function Departure({ people, start }: {people:Survivor[]; start:(p:Surviv
         </select>
       </label>
       <p className="text-zinc-300">Move with WASD or the stick. Hold Shift to run, Space to strike and E to search or return. M opens the map, I opens your pack, C toggles crouch. Parked cars can be driven.</p>
-      <p className="text-zinc-400">Time continues while exploring. Your crew leaves their jobs. Death is permanent. Dropped supplies can be recovered.</p>
-      <button className="action" onClick={()=>start(leader,buddy,true)}>Walk around base</button>
-      <button className="action" onClick={()=>start(leader,buddy,false)}>Leave shelter &rarr;</button>
+      {!sandbox && <p className="text-zinc-400">Time continues while exploring. Your crew leaves their jobs. Death is permanent. Dropped supplies can be recovered.</p>}
+      <button className="action" onClick={()=>start(leader,buddy)}>Leave shelter &rarr;</button>
     </>}
   </div>;
 }
 
-type Props = { groups:import("../lib/community").Neighbor[]; colonies:import("../lib/community").Colony[]; paused:(paused:boolean)=>void; minutes:number; slots:Slot[]; hour:number; wall:number; initial:Run; people:Survivor[]; save:(r:Run)=>void; finish:(r:Run,rescue:boolean)=>void };
+type Props = { quit:(r:Run)=>void; objective?:string; groups:import("../lib/community").Neighbor[]; colonies:import("../lib/community").Colony[]; paused:(paused:boolean)=>void; minutes:number; slots:Slot[]; hour:number; wall:number; initial:Run; people:Survivor[]; save:(r:Run)=>void; finish:(r:Run,rescue:boolean)=>void };
 
-export default function Expedition({groups,colonies,paused,minutes,slots,hour,wall,initial,people,save,finish}:Props) {
+export default function Expedition({quit,objective,groups,colonies,paused,minutes,slots,hour,wall,initial,people,save,finish}:Props) {
   const canvas=useRef<HTMLCanvasElement>(null);
   const [start]=useState(()=>resumeRun(initial));
   const simulation=useRef(start);
@@ -83,7 +83,7 @@ export default function Expedition({groups,colonies,paused,minutes,slots,hour,wa
   function action() {
     const run=simulation.current;
     tone(360,0.18,0.09);
-    if(interact(run)) travel(run,true);
+    if(interact(run)) {exit(false); return;}
     save(structuredClone(run));
     setHud(status(run));
   }
@@ -196,19 +196,19 @@ export default function Expedition({groups,colonies,paused,minutes,slots,hour,wa
     </div>
     {mode==="pack" && <div className="field-atlas">
       <section className="pack">
-        <h2>{name(initial.player.id)} / {hud.bag} of {hud.capacity} packed</h2>
+        <h2>{name(initial.player.id)} / Field bag</h2>
         <p>{hud.kills} defeated &middot; {hud.region} &middot; {hud.weaponName}</p>
         <p>{hud.needs}</p>
         <details>
           <summary>Equipment / {hud.kit.integrity[hud.weapon]}% condition / {hud.kit.shield} shields</summary>
-          <button className="action" onClick={cycle}>Equip next / {hud.weaponName}</button>
+
           <button className="action" onClick={()=>change(r=>maintain(r,"cell"))}>Charge Core {hud.kit.cells}/8 / {hud.kit.spares} spares + ammo</button>
           <button className="action" onClick={()=>change(r=>maintain(r,"repair"))}>Repair / 2 mats</button>
           <button className="action" onClick={()=>change(r=>maintain(r,"shield"))}>3 shield hits / 4 mats</button>
           {!hud.kit.bag && <button className="action" onClick={()=>change(r=>maintain(r,"pack"))}>Larger bag / 6 mats</button>}
         </details>
         {hud.car && <p>Vehicle / {Math.ceil(hud.car.fuel)} fuel / {Math.ceil(hud.car.condition)} condition</p>}
-        {(Object.keys(hud.goods) as ResourceKey[]).map(key=><div className="pack-line" key={key}>
+        <Pack goods={hud.goods} capacity={hud.capacity} weapon={hud.weapon} integrity={hud.kit.integrity} equip={id=>change(r=>{r.weapon=id;})} action={key=><div className="pack-line">
           <b>{key} {hud.goods[key]}</b>
           {!!hud.goods[key] && <>
             {(key==="food" || key==="medicine" || (hud.car && (key==="materials" || key==="fuel"))) &&
@@ -217,7 +217,7 @@ export default function Expedition({groups,colonies,paused,minutes,slots,hour,wa
             {hud.car && <button onClick={()=>change(r=>packAction(r,"store",key))}>Store</button>}
           </>}
           {!!hud.car?.cargo[key] && <button onClick={()=>change(r=>packAction(r,"take",key))}>Take ({hud.car.cargo[key]})</button>}
-        </div>)}
+        </div>}/>
         {hud.site && !groups.some(g=>g.people && g.id===hud.site?.id) && <button className="action" onClick={()=>change(claim)}>Claim {hud.site.kind} / 5 materials</button>}
         <p>{hud.note || "Clear threats and claim buildings from inside. Safe outposts send supplies hourly."}</p>
         <button className="action" onClick={()=>setMode("play")}>Back to game</button>
@@ -243,7 +243,9 @@ export default function Expedition({groups,colonies,paused,minutes,slots,hour,wa
         <p>{hud.home} &middot; {hud.bag} packed</p>
         <p className="text-xs">{mode==="pause"?"WASD to move, Shift to run, Space to strike, E to interact. Return to the lodge to keep supplies.":"Lose your haul and 15 health to get home."}</p>
         {mode==="pause" && <>
-          <p className="text-xs text-orange-200">Survivor deaths are permanent. Rescue before health reaches zero.</p>
+          {!initial.sandbox && <p className="text-xs text-orange-200">Survivor deaths are permanent. Rescue before health reaches zero.</p>}
+          {objective && <p>{objective}</p>}
+          <button className="action" onClick={()=>quit(structuredClone(simulation.current))}>Save and return to title</button>
           <button className="action" onClick={()=>setMode("map")}>World map</button>
           <button className="action" onClick={()=>change(r=>{r.zoom=r.zoom>=2?1:r.zoom+0.5;})}>Zoom {hud.zoom}x</button>
           <button className="action" onClick={()=>change(r=>{r.flashlight=!r.flashlight;})}>Flashlight {hud.light?"on":"off"}</button>
@@ -251,7 +253,7 @@ export default function Expedition({groups,colonies,paused,minutes,slots,hour,wa
           <button className="action" onClick={cycle}>{gear[hud.weapon].name} / {gear[hud.weapon].description} / {gear[hud.weapon].cost} STA &rsaquo;</button>
         </>}
         <button className="action" onClick={()=>setMode("play")}>Resume</button>
-        {hud.atHome ? <button className="action" onClick={()=>exit(false)}>Enter shelter</button> :
+        {hud.atHome ? <button className="action" onClick={()=>exit(false)}>Return to camp</button> :
           <button className="action" onClick={()=>mode==="pause"?setMode("rescue"):exit(true)}>Request rescue</button>}
       </div>
     </div>}
@@ -274,7 +276,7 @@ function status(run:Run) {
     weapon:run.weapon,region:run.inBase?"Base":regions[regionIndex(p.x,p.y)].name,
     hp:Math.ceil(p.hp),stamina:Math.floor(p.stamina),buddy:Math.ceil(run.buddy?.hp??0),
     kills:run.kills,bag:Object.values(run.bag).reduce((sum,n)=>sum+n,0),
-    action:context(run)?.label || (atBaseGate(run)?"Go outside":target==="home"?"Walk inside":target?"Search "+target.kind:""),
+    action:context(run)?.label || (atBaseGate(run)?"Go outside":target==="home"?"Return home":target?"Search "+target.kind:""),
     note:run.elapsed<run.noteUntil?run.message:"",
     home:run.inBase?"South gate / E to manage":target==="home" && !run.pin?"At lodge":(run.pin?"Pin ":"Lodge ")+["E","SE","S","SW","W","NW","N","NE"][(index+8)%8]+" "+Math.round(distance(p,goal)/4)+"m",
   };

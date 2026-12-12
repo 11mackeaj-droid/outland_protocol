@@ -10,7 +10,13 @@ export const projects = [
   { id: "sensors", name: "Motion sensors", cost: 24, effect: "Halve mission injury odds. Requires Steel bracing.", requires: "steel" },
 ];
 
+export type PlayMode = "Campaign" | "Story" | "Sandbox";
+export function modeKey(key:string,mode:PlayMode) {
+  return mode==="Campaign"?key:key+"."+mode.toLowerCase();
+}
 export type Campaign = {
+  chapter?:number;
+  walker?:string;
   run?: Run | null;
   field?: WorldSave;
   pin?: Point|null;

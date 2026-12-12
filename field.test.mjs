@@ -88,7 +88,7 @@ test("each artifact has a distinct effect and attack animation",()=>{
     r.enemies=[12,15,18].map(dx=>({x:gate.x+dx,y:gate.y,hp:2,hit:0,fast:false}));
     tick(r,0.05,{attack:true});
     assert.equal(r.effects[0].weapon,i);
-    assert.deepEqual(r.enemies.map(e=>e.hp),[[1,2,2],[1,1,1],[0,2,2]][i]);
+    assert.deepEqual(r.enemies.map(e=>e.hp),[[1,2,2],[1,1,1],[0,2,2],[1,1,1],[0,2,2],[0,0,0]][i]);
     tick(r,0.3);
     assert.equal(r.effects.length,0);
   }
@@ -165,4 +165,34 @@ test("every site can be entered from the front and exited through the rear",()=>
     tick(r,0.55,{y:-1});
     assert.ok(r.player.y<site.y-27,"exit "+site.id);
   }
+});
+
+test("legacy gear, draining, freezing, sandbox protection",()=>{
+  const r=newRun(people[0]);
+  r.kit.integrity=[75,55,25];
+  assert.deepEqual(resumeRun(r).kit.integrity,[75,55,25,100,100,100]);
+  const e={x:gate.x+12,y:gate.y,hp:2,hit:0,fast:false};
+  r.enemies=[e];r.player.hp=70;r.weapon=4;
+  tick(r,0.05,{attack:true});
+  assert.equal(r.player.hp,73);
+  const frost=newRun(people[0]);
+  frost.enemies=[{...e,hp:2,hit:0}];frost.weapon=3;
+  tick(frost,0.5,{attack:true});
+  assert.ok(frost.enemies[0].hit>0);
+  frost.sandbox=true;tick(frost,5);
+  assert.equal(frost.player.hp,100);
+});
+
+import { nextStoryChapter } from "./lib/field.ts";
+test("Last Light requires a relay, then newly recovered medicine",()=>{
+  const r=newRun(people[0]);
+  assert.equal(nextStoryChapter(0,r),0);
+  r.searched.push(55);
+  assert.equal(nextStoryChapter(0,r),1);
+  const prior=keepWorld(r);
+  r.bag.medicine=1;
+  assert.equal(nextStoryChapter(1,r,prior),1);
+  r.searched.push(sites.find(s=>s.loot==="medicine").id);
+  assert.equal(nextStoryChapter(1,r,prior),2);
+  assert.equal(nextStoryChapter(3,r),3);
 });

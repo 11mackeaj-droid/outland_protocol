@@ -44,3 +44,11 @@ test("research facilities have projects and produce their advertised resources",
   const result = calculateRoomProduction([...room("Greenhouse", worker), ...room("Recycling Plant", worker)], [worker], "none");
   assert.ok(result.food > 0 && result.fuel > 0 && result.materials > 0);
 });
+
+import { modeKey } from "./lib/campaign.ts";
+test("each mode keeps its own campaign and checkpoint",()=>{
+  const keys=["Campaign","Story","Sandbox"].flatMap(mode=>[modeKey(autoKey,mode),modeKey(checkpointKey,mode)]);
+  assert.equal(new Set(keys).size,6);
+  assert.equal(keys[0],autoKey);
+  assert.equal(keys[1],checkpointKey);
+});

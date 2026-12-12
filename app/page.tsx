@@ -4,12 +4,14 @@ import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import Expedition, { Departure } from "../components/Expedition";
 import { allocateStorage, neighbors, recruit, simulateGroup, type Neighbor, type Colony, type Crop, type Project } from "../lib/community";
 import Atlas from "../components/Atlas";
-import { blocked as blockedAt, sites, keepWorld, restoreWorld, type WorldSave, newRun, travel, type Point, type Run } from "../lib/field";
-import Perimeter from "../components/Perimeter";
-import { legacyKey, autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
+import { nextStoryChapter, gear, blocked as blockedAt, sites, keepWorld, restoreWorld, type WorldSave, newRun, type Point, type Run } from "../lib/field";
+import TitleScreen from "../components/TitleScreen";
+import CampWalk from "../components/CampWalk";
+import Pack from "../components/Pack";
+import { modeKey, type PlayMode, legacyKey, autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
 import { getActiveSlotWorker, specialtyBonus } from "../lib/gameLogic";
 import BaseStatus from "../components/BaseStatus";
-import BottomNav, { type Panel, type MainTab } from "../components/BottomNav";
+import type { Panel } from "../components/BottomNav";
 import BuildModal from "../components/BuildModal";
 import EventLog from "../components/EventLog";
 import EventToasts, { type ToastMessage, type ToastType } from "../components/EventToasts";
@@ -40,29 +42,48 @@ function assignmentForBuilding(buildingName?: string): Assignment {
   return "Unassigned";
 }
 
-export default function Home() {
-  const [session, setSession] = useState<{ save: Campaign | null; blocked: boolean; id: number }>();
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        const prior=readCampaign(autoKey);
-        let protectedSave=false;
-        try {
-          if(prior && !prior.groups && !localStorage.getItem(legacyKey)) localStorage.setItem(legacyKey,JSON.stringify(prior));
-        } catch { protectedSave=true; }
-        setSession({save:prior, blocked:protectedSave, id:0});
-      } catch {
-        setSession({ save: null, blocked: true, id: 0 });
+const story=[
+  ["The broadcast","A voice breaks through the static. 'Haven, this is June. I left a relay in the gold crate southeast of your lodge. Please tell me someone is still there.'","Search the marked crate and return home."],
+  ["A voice in the dark","The relay holds a recording. June is sheltering at the clinic. Her brother is feverish, and the battery is fading.","Search a medical site and return with medicine."],
+  ["Last light","June can hear you now, but she needs a beacon to guide the way home. The hill above Haven is the last clear signal.","Build a Radio Room on an indoor plot, then broadcast from the journal."],
+  ["Homecoming","At dawn two silhouettes appear at the gate. June hands you the battered receiver. 'Your light was the first one we saw in a year.'","Story complete. June has joined Haven. Keep exploring."],
+];
+
+function Title({play}:{play:(mode:PlayMode)=>void}) {
+  const [days,setDays]=useState<Partial<Record<PlayMode,number>>>({});
+  useEffect(()=>{
+    const timer=setTimeout(()=>{
+      const next:Partial<Record<PlayMode,number>>={};
+      for(const m of ["Campaign","Story","Sandbox"] as const) {
+        try { const data=readCampaign(modeKey(autoKey,m)); if(data) next[m]=formatGameTime(data.minutes).day; } catch {}
       }
-    }, 0);
-    return () => clearTimeout(timer);
-  }, []);
-  if (!session) return <main className="p-6">Opening shelter...</main>;
-  return <Game key={session.id} {...session} restore={save => setSession({ save, blocked: false, id: session.id + 1 })} />;
+      setDays(next);
+    },0);
+    return ()=>clearTimeout(timer);
+  },[]);
+  return <TitleScreen play={play} days={days}/>;
 }
 
-function Game({ save, blocked, restore }: { save: Campaign | null; blocked: boolean; restore: (save: Campaign|null) => void }) {
-  const [pin, mark] = useState<Point|null>(save?.pin ?? null);
+export default function Home() {
+  const [session,setSession]=useState<{save:Campaign|null;blocked:boolean;id:number;mode:PlayMode}|null>(null);
+  function play(mode:PlayMode) {
+    let save:Campaign|null=null, blocked=false;
+    try {
+      save=readCampaign(modeKey(autoKey,mode));
+      if(mode==="Campaign" && save && !save.groups && !localStorage.getItem(legacyKey)) localStorage.setItem(legacyKey,JSON.stringify(save));
+    } catch {blocked=true;}
+    setSession({mode,save,blocked,id:0});
+  }
+  if(!session) return <Title play={play}/>;
+  return <Game key={session.id} {...session} leave={()=>setSession(null)} restore={save=>setSession({...session,save,blocked:false,id:session.id+1})}/>;
+}
+
+function Game({save,blocked,mode,leave,restore}:{save:Campaign|null;blocked:boolean;mode:PlayMode;leave:()=>void;restore:(save:Campaign|null)=>void}) {
+  const sandbox=mode==="Sandbox";
+  const [chapter,setChapter]=useState(save?.chapter??0);
+  const [walker,setWalker]=useState(save?.walker??"mason");
+  const [room,setRoom]=useState<string|null>(null);
+  const [pin, mark] = useState<Point|null>(save?.pin ?? (mode==="Story" && !save ? {x:sites[55].x,y:sites[55].y}:null));
   const [field,setField]=useState<WorldSave|undefined>(save?.field);
   const [groups,setGroups]=useState<Neighbor[]>(save?.groups??neighbors);
   const [colonies,setColonies]=useState<Colony[]>(save?.colonies??[]);
@@ -74,49 +95,56 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   const [fieldPaused,setFieldPaused]=useState(!!save?.run);
   const [run, setRun] = useState<Run | null>(save?.run ?? null);
   const [research, setResearch] = useState(save?.research ?? 0);
-  const [unlocked, setUnlocked] = useState<string[]>(save?.unlocked ?? []);
+  const [unlocked, setUnlocked] = useState<string[]>(save?.unlocked ?? (sandbox?projects.map(project=>project.id):[]));
   const [saveError, setSaveError] = useState(blocked);
-  const [activeTab, setActiveTab] = useState<MainTab>("shelter");
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(mode==="Story" && !save?"Journal":null);
   const [slots, setSlots] = useState<Slot[]>(save?.slots ?? initialSlots);
   const [survivors, setSurvivors] = useState(save?.survivors ?? initialSurvivors);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [minutes, setMinutes] = useState(save?.minutes ?? 8 * 60);
   const [missions, setMissions] = useState<Mission[]>(save?.missions ?? []);
-  const [speed, setSpeed] = useState(save && !save.run ? 0 : 1);
+  const [speed, setSpeed] = useState(1);
   const [barricade, setBarricade] = useState(save?.barricade ?? false);
   const [wallIntegrity, setWallIntegrity] = useState(save?.wallIntegrity ?? 100);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [baseLevel, setBaseLevel] = useState(save?.baseLevel ?? 1);
   const [basePath, setBasePath] = useState<BasePath>(save?.basePath ?? "none");
-  const [resources, setResources] = useState<ResourceMap>(save?.resources ?? startingResources);
+  const [resources, setResources] = useState<ResourceMap>(save?.resources ?? (sandbox?{materials:75,food:75,ammo:40,medicine:40,fuel:40}:startingResources));
   const [availableMissions, setAvailableMissions] = useState<MapMission[]>(() => save?.availableMissions ?? generateMapMissions(8 * 60));
   const [log, setLog] = useState<string[]>(save?.log ?? ["08:00 — Outland Protocol activated.", "08:00 — Shelter systems running on emergency reserves."]);
 
   const campaign = useMemo(() => ({
     slots, survivors, minutes, missions, barricade, wallIntegrity, baseLevel, basePath,
-    resources, availableMissions, log, research, unlocked, run, field, pin, lost, water, groups, colonies, projectsPending, crop, lockers,
+    resources, availableMissions, log, research, unlocked, run, field, pin, lost, water, groups, colonies, projectsPending, crop, lockers, chapter, walker,
   }), [slots, survivors, minutes, missions, barricade, wallIntegrity, baseLevel, basePath,
-    resources, availableMissions, log, research, unlocked, run, field, pin, lost, water, groups, colonies, projectsPending, crop, lockers]);
+    resources, availableMissions, log, research, unlocked, run, field, pin, lost, water, groups, colonies, projectsPending, crop, lockers, chapter, walker]);
 
   useEffect(() => {
     if (blocked) return;
     try {
-      localStorage.setItem(autoKey, JSON.stringify(campaign));
+      localStorage.setItem(modeKey(autoKey,mode), JSON.stringify(campaign));
     } catch {
       queueMicrotask(() => setSaveError(true));
     }
-  }, [campaign, blocked]);
+  }, [campaign, blocked, mode]);
 
-  function checkpoint(load: boolean, key=checkpointKey) {
+  function quit(trip:Run|null=run) {
+    try {
+      if(blocked) throw Error();
+      localStorage.setItem(modeKey(autoKey,mode),JSON.stringify({...campaign,run:trip}));
+    } catch { if(!window.confirm("Could not save. Return to title without saving?")) return; }
+    leave();
+  }
+
+  function checkpoint(load: boolean, key=modeKey(checkpointKey,mode)) {
     try {
       if (load) {
         const saved = readCampaign(key);
         if (!saved) return pushToast("No checkpoint yet.", "warning");
         if (window.confirm("Replace current progress with the saved checkpoint?")) restore(saved);
       } else {
-        if (localStorage.getItem(checkpointKey) && !window.confirm("Overwrite your checkpoint?")) return;
-        localStorage.setItem(checkpointKey, JSON.stringify(campaign));
+        if (localStorage.getItem(key) && !window.confirm("Overwrite your checkpoint?")) return;
+        localStorage.setItem(key, JSON.stringify(campaign));
         pushToast("Checkpoint saved on this device.", "success");
       }
     } catch {
@@ -301,7 +329,7 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
       return { ...survivor, needs:survivor.needs && {...survivor.needs,infection:Math.max(0,survivor.needs.infection-(resources.medicine>=0.1?1:0))}, health: Math.min(100, survivor.health + healingAmount * (unlocked.includes("clinic") ? 2 : 1)) };
     }));
 
-    if (currentTime.hour === 22 && currentTime.minute === 0) {
+    if (!sandbox && currentTime.hour === 22 && currentTime.minute === 0) {
       const attack = resolveNightAttack(defense, raidForecast(minutes, defense).power);
       setBarricade(false);
       const wallDamage = attack.success ? 5 + Math.floor(roll() * 8) : 18 + Math.floor(roll() * 18);
@@ -320,13 +348,17 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
     setMinutes(nextMinutes);
   });
 
+  const exploring=!!run;
   useEffect(() => {
-    if (!speed || fieldPaused || !survivors.length) return;
+    if ((!exploring && (panel || room || selectedSlot)) || !speed || fieldPaused || !survivors.length) return;
     const interval = setInterval(() => tick(Math.random), 1500 / speed);
     return () => clearInterval(interval);
-  }, [speed, fieldPaused, survivors.length]);
+  }, [speed, fieldPaused, survivors.length, panel, room, selectedSlot, exploring]);
 
   function buildInSlot(building: Building) {
+    if(sandbox && selectedSlot && building.type===selectedSlot.type){
+      setSlots(prev=>prev.map(s=>s.id===selectedSlot.id?{...s,building:{...building,level:1}}:s));setSelectedSlot(null);return;
+    }
     if ((building.research && !unlocked.includes(building.research)) || !selectedSlot || selectedSlot.type === "permanent" || building.type !== selectedSlot.type || !canAffordBuilding(resources, building)) return;
     setResources((prev) => clampResources(payBuildingCost(prev, building), storageCaps));
     const duration=survivors.some(s=>s.assignment==="Engineering")?30:60;
@@ -340,8 +372,8 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
     const slot = slots.find((item) => item.id === slotId);
     if (!slot?.building || slot.building.level >= slot.building.maxLevel) return;
     const cost = getBuildingUpgradeCost(slot.building);
-    if (!canAfford(resources, cost)) return;
-    setResources((prev) => clampResources(payCost(prev, cost), storageCaps));
+    if (!sandbox && !canAfford(resources, cost)) return;
+    if(!sandbox) setResources((prev) => clampResources(payCost(prev, cost), storageCaps));
     setSlots((prev) => prev.map((item) => item.id === slotId && item.building ? { ...item, building: { ...item.building, level: item.building.level + 1 } } : item));
     addEvent(`${time} — Upgraded ${slot.building.name} to level ${slot.building.level + 1}.`, "success");
   }
@@ -349,8 +381,8 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   function upgradeBase(path: BasePath) {
     if (baseLevel >= 5 || survivors.length < 4) return;
     const cost = getBaseUpgradeCost(baseLevel);
-    if (!canAfford(resources, cost)) return;
-    setResources((prev) => clampResources(payCost(prev, cost), storageCaps));
+    if (!sandbox && !canAfford(resources, cost)) return;
+    if(!sandbox) setResources((prev) => clampResources(payCost(prev, cost), storageCaps));
     setBaseLevel((prev) => prev + 1);
     setBasePath(path);
     setSlots((prev) => prev.map((slot) => slot.id === "command" && slot.building ? { ...slot, building: { ...slot.building, level: slot.building.level + 1 } } : slot));
@@ -408,10 +440,19 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
     if(rescue && !trip.inBase) for(const key of Object.keys(trip.bag) as ResourceKey[]) {
       if(trip.bag[key]) trip.world.drops.push({x:trip.player.x,y:trip.player.y,key,count:trip.bag[key]});
     }
+    if(mode==="Story" && !rescue) {
+      const next=nextStoryChapter(chapter,trip,field);
+      if(chapter===0 && next===1){
+        setChapter(1);
+        const clinic=sites.filter(s=>s.loot==="medicine" && !trip.searched.includes(s.id)).sort((a,b)=>Math.hypot(a.x-1200,a.y-1200)-Math.hypot(b.x-1200,b.y-1200))[0];
+        if(clinic) mark({x:clinic.x,y:clinic.y});
+        setPanel("Journal");
+      } else if(chapter===1 && next===2){setChapter(2);setPanel("Journal");}
+    }
     setField(keepWorld(trip));
     setRun(null);
-    setActiveTab("shelter");
-    setSpeed(0);
+    setWalker(trip.player.id);
+    setSpeed(1);
     const haul = Object.values(trip.bag).reduce((sum, value) => sum + value, 0);
     if (!rescue) {
       const {next,extra}=allocateStorage(resources,trip.bag,storageCaps);
@@ -453,37 +494,55 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   }
   const beds=4+slots.reduce((n,s)=>n+(s.building?.name==="Sleeping Quarters"?s.building.level*2:0),0);
   const hasFarm=slots.some(s=>s.building?.name==="Garden" || s.building?.name==="Greenhouse");
-  if (run) return <Expedition groups={groups} colonies={colonies} paused={setFieldPaused} minutes={minutes} slots={slots} wall={wallIntegrity} hour={hour} initial={run} people={survivors} save={setRun} finish={returnHome} />;
-
+  const available=survivors.filter(s=>s.assignment!=="On Mission");
+  const leader=available.find(s=>s.id===walker)??available[0];
+  const goods=lockers[leader?.id]??{food:0,medicine:0,materials:0,fuel:0,ammo:0};
+  const radio=slots.some(s=>s.building?.name==="Radio Room");
+  const relay=!radio && slots.filter(s=>s.type==="interior").every(s=>s.building);
+  const frozen=!!(room || selectedSlot || panel);
+  if(run) return <Expedition objective={mode==="Story"?story[chapter][2]:undefined} quit={quit} groups={groups} colonies={colonies} paused={setFieldPaused} minutes={minutes} slots={slots} wall={wallIntegrity} hour={hour} initial={run} people={survivors} save={setRun} finish={returnHome} />;
   return (
-    <main className="game-shell flex h-dvh flex-col bg-[#202932] text-zinc-100">
-      <header className="mx-auto flex w-full max-w-2xl items-center justify-between px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.6rem)]">
-        <div>
-          <h1 className="text-[10px] font-bold uppercase tracking-[.2em] text-amber-200">Outland Protocol</h1>
-          <p className="font-bold tabular-nums">Day {day} &middot; {time}</p>
-        </div>
-        <div className="flex gap-1">
-          {[0,1,2,4].map(rate => <button key={rate} aria-pressed={speed === rate}
-            className="min-h-10 min-w-9 rounded-lg px-2 text-xs font-bold text-zinc-300 hover:bg-white/10 aria-pressed:bg-amber-300 aria-pressed:text-black"
-            onClick={() => setSpeed(rate)}>{rate ? rate + "×" : speed ? "Pause" : "Paused"}</button>)}
-        </div>
-      </header>
-      {!survivors.length && <p className="text-center">Community lost. Load a checkpoint from Menu.</p>}
-      {saveError && <p className="text-center text-xs text-red-300">Autosave unavailable</p>}
-      {activeTab === "shelter" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-2xl space-y-2 px-2 pb-2">
-            <TopBar compact={() => setPanel("Supplies")} resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} />
-            <Perimeter minutes={minutes} defense={defense} wall={wallIntegrity} open={() => setPanel("Defense")} />
-            <ShelterView construction={projectsPending} speed={speed} slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} hour={hour} openDefense={() => setPanel("Defense")} wallIntegrity={wallIntegrity} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase} />
-          </div>
-        </div>
-      ) : <div className="relative min-h-0 flex-1"><MapView survivors={survivors} missions={missions} availableMissions={availableMissions} currentMinute={minutes} onStartMission={startMission} /></div>}
-      <BottomNav activeTab={activeTab} onTabChange={setActiveTab} open={setPanel} />
+    <main className="game-shell h-dvh bg-[#172128] text-zinc-100">
+      {leader?<CampWalk key={leader.id} leader={leader} people={survivors} slots={slots} wall={wallIntegrity} hour={hour} frozen={frozen} open={setPanel}
+        select={slot=>{
+          const job=projectsPending.find(j=>j.slot===slot.id);
+          if(job) pushToast(job.building.name+" ready in "+(job.finish-minutes)+"m");
+          else if(slot.building) setRoom(slot.id);
+          else setSelectedSlot(slot);
+        }}/>:
+        <div className="grid h-full place-content-center">{survivors.length?"Waiting for your crew":"Community lost"}<button className="action" onClick={()=>setPanel("Menu")}>Menu</button></div>}
+      <div className="camp-top">
+        <button onClick={()=>setPanel("Supplies")}>{leader?.name} / Day {day} {time}<br/>{Math.floor(resources.food)} food &middot; {Math.floor(resources.materials)} mats{!speed?" / Paused":""}</button>
+        <button onClick={()=>setPanel("Bag")}>Bag</button>
+        <button onClick={()=>setPanel("World map")}>Map</button>
+        <button onClick={()=>setPanel("Menu")}>Menu</button>
+      </div>
+      {mode==="Story" && <button className="journal-link" onClick={()=>setPanel("Journal")}>Last Light / {story[chapter][0]}</button>}
+      {saveError && <p className="fixed left-3 top-24 text-red-300">Autosave unavailable</p>}
+      <ShelterView sandbox={sandbox} selectedSlotId={room} close={()=>setRoom(null)} slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase}/>
+      {panel==="Dispatch" && <div className="fixed inset-0 z-[100]"><button className="action absolute top-1 z-50" onClick={()=>setPanel(null)}>Return to Haven</button><MapView survivors={survivors} missions={missions} availableMissions={availableMissions} currentMinute={minutes} onStartMission={startMission} /></div>}
       <EventToasts toasts={toasts} />
-      <SideDrawer title={panel ?? ""} open={!!panel} onClose={() => setPanel(null)}>
-        {panel === "Explore" && <Departure people={survivors} start={(player, buddy, inside) => {
+      <SideDrawer title={panel ?? ""} open={!!panel && panel!=="Dispatch"} onClose={() => setPanel(null)}>
+        {panel==="Journal" && <div className="space-y-4">
+          <h3 className="text-xl font-bold text-amber-200">{story[chapter][0]}</h3><p>{story[chapter][1]}</p><p className="text-teal-200">{story[chapter][2]}</p>
+          {chapter===2 && <button className="action" disabled={!radio && (!relay || resources.materials<35 || resources.fuel<2)} onClick={()=>{
+            if(relay) setResources(prev=>payCost(prev,{materials:35,fuel:2}));
+            setSurvivors(prev=>[...prev,{id:"june",name:"June",specialty:"Medic",assignment:"Unassigned",health:85,experience:36,stamina:75}]);setChapter(3);
+          }}>{relay?"Rig a rooftop beacon / 35 mats + 2 fuel":"Send the beacon"}</button>}
+          <button className="action" onClick={()=>setPanel(null)}>Return to Haven</button>
+        </div>}
+        {panel==="Bag" && leader && <Pack goods={goods} capacity={36+(leader.equipment?.bag??0)} weapon={leader.loadout??0} integrity={leader.equipment?.integrity??[]} equip={loadout=>setSurvivors(prev=>prev.map(s=>s.id===leader.id?{...s,loadout}:s))} action={key=><>
+          <span>Camp / {Math.floor(resources[key])}</span>
+          <button disabled={resources[key]<1 || Object.values(goods).reduce((a,b)=>a+b,0)>=36+(leader.equipment?.bag??0)} onClick={()=>{
+            setResources(prev=>({...prev,[key]:prev[key]-1}));setLockers(prev=>({...prev,[leader.id]:{...goods,[key]:goods[key]+1}}));
+          }}>Pack one</button>
+          <button disabled={!goods[key] || resources[key]+1>storageCaps[key]} onClick={()=>{
+            setResources(prev=>({...prev,[key]:prev[key]+1}));setLockers(prev=>({...prev,[leader.id]:{...goods,[key]:goods[key]-1}}));
+          }}>Deposit</button>
+        </>}/>}
+        {panel === "Explore" && <Departure sandbox={sandbox} people={[...available].sort((a,b)=>Number(b.id===leader?.id)-Number(a.id===leader?.id))} start={(player, buddy) => {
           setPanel(null);
+          setWalker(player.id);
           const trip=newRun(player,buddy);
           restoreWorld(trip,field);
           if(lockers[player.id]) trip.bag={...lockers[player.id]};
@@ -496,7 +555,8 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
           setSlots(prev=>prev.map(s=>({...s,assignedSurvivorId:crew.includes(s.assignedSurvivorId??"")?null:s.assignedSurvivorId,patientSurvivorId:crew.includes(s.patientSurvivorId??"")?null:s.patientSurvivorId})));
           setSurvivors(prev=>prev.map(s=>crew.includes(s.id)?{...s,assignment:"Unassigned"}:s));
           trip.pin=pin;
-          if(inside) travel(trip,true);
+          trip.sandbox=sandbox;
+          trip.kit.integrity=gear.map((_,i)=>trip.kit.integrity[i]??100);
           setRun(trip);
         }} />}
         {panel === "Community" && <div className="space-y-4 text-sm">
@@ -541,10 +601,14 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
         </div>}
         {panel === "World map" && <Atlas groups={groups} colonies={colonies} enemies={field?.enemies} world={field?.world} searched={field?.searched} pin={pin} mark={mark} />}
         {panel === "Menu" && <div className="space-y-4">
+          <button className="action" onClick={()=>quit()}>Save and return to title / {mode}</button>
+          <div className="flex gap-2">{[0,1,2,4].map(rate=><button key={rate} className="action" disabled={speed===rate} onClick={()=>setSpeed(rate)}>{rate?rate+"x":"Pause"}</button>)}</div>
+          {mode==="Story" && <button className="action" onClick={()=>setPanel("Journal")}>Last Light journal</button>}
+          <button className="action" onClick={()=>setPanel("Dispatch")}>Dispatch missions</button>
           {!survivors.length && <button className="action" onClick={()=>{if(window.confirm("Start a new community and replace the current autosave?")) restore(null);}}>Start new community</button>}
-          <details><summary>Recovery</summary>
+          {mode==="Campaign" && <details><summary>Recovery</summary>
             <button className="action" onClick={()=>checkpoint(true,legacyKey)}>Load pre-update backup</button>
-          </details>
+          </details>}
           <p>Water {Math.floor(water)}/100 &middot; Power {powered?"on":"off"} &middot; Outposts {field?.world.posts.length??0}</p>
           {!!lost.length && <p className="text-orange-200">Remembered: {lost.join(", ")}</p>}
           <button className="action" onClick={() => setPanel("Community")}>Community / farms / territory</button>
@@ -579,10 +643,10 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
         </>}
         {panel === "Defense" && <BaseStatus minutes={minutes} defense={defense} wallIntegrity={wallIntegrity} materials={resources.materials} ready={barricade} brace={braceWall} onRepairWall={repairWall} />}
         {panel === "Supplies" && <TopBar resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} />}
-        {panel === "People" && <SurvivorPanel survivors={survivors} />}
+        {panel === "People" && <><div className="mb-3 grid grid-cols-2 gap-2">{available.map(s=><button key={s.id} className="action" onClick={()=>{setWalker(s.id);setPanel(null);}}>Play as {s.name}</button>)}</div><SurvivorPanel survivors={survivors} /></>}
         {panel === "Log" && <EventLog log={log} farmingCount={farmingCount} guardCount={guardCount} medicalCount={medicalCount} engineeringCount={engineeringCount} />}
       </SideDrawer>
-      <BuildModal unlocked={unlocked} selectedSlot={selectedSlot} resources={resources} onClose={() => setSelectedSlot(null)} onBuild={buildInSlot} />
+      <BuildModal sandbox={sandbox} unlocked={unlocked} selectedSlot={selectedSlot} resources={resources} onClose={() => setSelectedSlot(null)} onBuild={buildInSlot} />
     </main>
   );
 }
