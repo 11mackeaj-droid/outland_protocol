@@ -19,8 +19,8 @@ export const buildings: Building[] = [
   { name: "Garden", type: "exterior", effect: "Produces food", cost: { materials: 15 }, maxLevel: 3 },
   { name: "Water Collector", type: "exterior", effect: "Supports food and survival systems", cost: { materials: 18 }, maxLevel: 3 },
   { name: "Watchtower", type: "exterior", effect: "Raises defense", cost: { materials: 25, ammo: 4 }, maxLevel: 3 },
-  { name: "Generator", type: "exterior", effect: "Staff and supply fuel to boost workshops by 25%", cost: { materials: 25, fuel: 5 }, maxLevel: 3 },
-  { name: "Training Yard", type: "exterior", effect: "Improves guard efficiency", cost: { materials: 28, ammo: 2 }, maxLevel: 3 },
+  { name: "Generator", type: "exterior", effect: "Boost material output with fuel and staff", cost: { materials: 25, fuel: 5 }, maxLevel: 3 },
+  { name: "Training Yard", type: "exterior", effect: "Provides defense even when empty", cost: { materials: 28, ammo: 2 }, maxLevel: 3 },
 ];
 
 export const initialSlots: Slot[] = [

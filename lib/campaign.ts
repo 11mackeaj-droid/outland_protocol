@@ -16,6 +16,7 @@ export function modeKey(key:string,mode:PlayMode) {
 }
 export type Campaign = {
   chapter?:number;
+  family?:{adult:Survivor;ready:number}|null;
   walker?:string;
   run?: Run | null;
   field?: WorldSave;

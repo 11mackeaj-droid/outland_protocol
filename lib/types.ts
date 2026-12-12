@@ -31,6 +31,7 @@ export type Slot = {
   label: string;
   type: BuildingType;
   building: BuiltBuilding | null;
+  assistantId?:string|null;
   assignedSurvivorId?: string | null;
   patientSurvivorId?: string | null;
 };
@@ -45,6 +46,7 @@ export type Survivor = {
   loadout?:number;
   legacyGear?:number;
   equipment?:import("./field").Run["kit"];
+  ancestry?:string[];
   biography?:string;
   health: number;
   stamina: number;

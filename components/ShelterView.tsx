@@ -1,5 +1,7 @@
 "use client";
 
+import {Output} from "./Output";
+import {capacity,workers} from "../lib/gameLogic";
 import { basePathInfo } from "../lib/gameData";
 import { canAfford, formatCost, getBaseUpgradeCost, getBuildingUpgradeCost } from "../lib/gameLogic";
 import type { BasePath, ResourceMap, Slot, Survivor } from "../lib/types";
@@ -14,29 +16,18 @@ type Props = {
   baseLevel: number;
   basePath: BasePath;
   onSelectSlot: (slot: Slot) => void;
-  onAssignSurvivor: (slotId: string, survivorId: string | null) => void;
+  onAssignSurvivor: (slotId: string, survivorId: string | null, second?:boolean) => void;
   onAssignPatient: (slotId: string, survivorId: string | null) => void;
   onUpgradeBuilding: (slotId: string) => void;
   onUpgradeBase: (path: BasePath) => void;
 };
 
-function roomOutput(slot: Slot, workerActive: boolean) {
-  if (!slot.building) return "Empty build slot";
-  const level = slot.building.level;
-  if (slot.building.name === "Garden") return workerActive ? `Lv${level} food production staffed` : `Lv${level} passive food`;
-  if (slot.building.name === "Workshop") return workerActive ? `Lv${level} materials production` : "Needs engineer";
-  if (slot.building.name === "Infirmary") return workerActive ? `Lv${level} staffed healing` : "Patient healing room";
-  if (slot.building.name === "Watchtower") return workerActive ? `Lv${level} staffed defense` : `Lv${level} passive defense`;
-  if (slot.building.name === "Sleeping Quarters") return workerActive ? `Lv${level} rest recovery` : "Assign survivor to rest";
-  return `Lv${level} • ${slot.building.effect}`;
-}
 export default function ShelterView({ sandbox, selectedSlotId, close, slots, survivors, resources, baseLevel, basePath, onSelectSlot, onAssignSurvivor, onAssignPatient, onUpgradeBuilding, onUpgradeBase }: Props) {
   const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) || null;
-  const selectedWorker = survivors.find((s) => s.id === selectedSlot?.assignedSurvivorId);
-  const workerActive = !!selectedWorker && selectedWorker.assignment !== "On Mission" && selectedWorker.stamina > 0 && selectedWorker.health > 0;
-  const canStaff = !!selectedSlot?.building && selectedSlot.type !== "permanent" && selectedSlot.building.name !== "Storage";
-  const availableWorkers = survivors.filter((survivor) => survivor.id === selectedSlot?.assignedSurvivorId || (survivor.assignment !== "On Mission" && survivor.stamina > 0 && survivor.health > 0));
-  const availablePatients = survivors.filter((survivor) => survivor.id === selectedSlot?.patientSurvivorId || survivor.health < 100 || !!survivor.needs?.infection);
+  const team=selectedSlot?workers(selectedSlot,survivors):[];
+  const positions=selectedSlot?.building?capacity(selectedSlot.building):0;
+  const availableWorkers=survivors.filter(p=>p.assignment!=="On Mission" && p.health>0);
+  const availablePatients=availableWorkers.filter(p=>p.id===selectedSlot?.patientSurvivorId || (p.assignment==="Unassigned" && (p.health<100 || p.needs?.infection)));
   const baseUpgradeCost = getBaseUpgradeCost(baseLevel);
   const canUpgradeBase = baseLevel < 5 && survivors.length >= 4 && (sandbox || canAfford(resources, baseUpgradeCost));
   const buildingUpgradeCost = selectedSlot?.building ? getBuildingUpgradeCost(selectedSlot.building) : null;
@@ -47,9 +38,9 @@ export default function ShelterView({ sandbox, selectedSlotId, close, slots, sur
       {selectedSlot && (
         <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/70 p-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] sm:items-center sm:p-4">
           <div className="max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl">
-            <div className="mb-4 flex items-start justify-between gap-3"><div><p className="text-xs uppercase text-zinc-500">Shelter</p><h3 className="text-xl font-bold">{selectedSlot.building?.name || selectedSlot.label}</h3></div><button onClick={() => close()} className="min-h-10 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold">Close</button></div>
+            <div className="mb-4 flex items-start justify-between gap-3"><div><p className="text-xs uppercase text-zinc-500">Haven</p><h3 className="text-xl font-bold">{selectedSlot.building?.name || selectedSlot.label}</h3></div><button onClick={() => close()} className="min-h-10 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold">Close</button></div>
             <div className="space-y-3 text-sm">
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><p className="text-xs uppercase text-zinc-500">Status</p><p className={workerActive ? "font-semibold text-green-300" : "font-semibold text-amber-300"}>{roomOutput(selectedSlot, workerActive)}</p>{selectedSlot.building && <p className="mt-1 text-xs text-zinc-500">{selectedSlot.building.effect}</p>}</div>
+              {selectedSlot.building && selectedSlot.type!=="permanent" && <Output building={selectedSlot.building} team={team}/>}
               {!selectedSlot.building && <button onClick={() => { onSelectSlot(selectedSlot); close(); }} className="w-full rounded-xl border border-amber-700 bg-amber-950 px-3 py-3 font-semibold text-amber-200">Build Here</button>}
               {selectedSlot.type === "permanent" && (
                 <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900 p-3">
@@ -61,9 +52,16 @@ export default function ShelterView({ sandbox, selectedSlotId, close, slots, sur
                   {survivors.length < 4 && <p className="text-xs text-red-300">Need 4 survivors to upgrade the main base.</p>}
                 </div>
               )}
-              {canStaff && <div><label className="text-xs uppercase text-zinc-500">{selectedSlot.building?.name === "Infirmary" ? "Medical Worker" : "Staff"}</label><select value={selectedSlot.assignedSurvivorId || ""} onChange={(e) => onAssignSurvivor(selectedSlot.id, e.target.value || null)} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-3 text-base text-zinc-100"><option value="">No staff</option>{availableWorkers.map((survivor) => <option key={survivor.id} value={survivor.id}>{survivor.name} — {survivor.specialty}</option>)}</select></div>}
-              {selectedSlot.building?.name === "Infirmary" && <div><label className="text-xs uppercase text-zinc-500">Patient</label><select value={selectedSlot.patientSurvivorId || ""} onChange={(e) => onAssignPatient(selectedSlot.id, e.target.value || null)} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-3 text-base text-zinc-100"><option value="">No patient</option>{availablePatients.map((survivor) => <option key={survivor.id} value={survivor.id}>{survivor.name} — HP {Math.floor(survivor.health)}%</option>)}</select></div>}
-              {selectedSlot.building && selectedSlot.type !== "permanent" && <button disabled={!canUpgradeBuilding} onClick={() => onUpgradeBuilding(selectedSlot.id)} className="w-full rounded-xl border border-amber-700 bg-amber-950 px-3 py-3 font-semibold text-amber-200 disabled:opacity-40">Upgrade Building {selectedSlot.building.level < selectedSlot.building.maxLevel && buildingUpgradeCost ? `— ${sandbox?"Free":formatCost(buildingUpgradeCost)}` : "— Max Level"}</button>}
+              {positions>0 && <><p className="text-xs text-zinc-400">Camp work uses no stamina. Assigning someone here ends their previous duty or treatment.</p>
+              {["assignedSurvivorId","assistantId"].slice(0,positions).map((k,i)=>{
+                const id=selectedSlot[k as "assignedSurvivorId"|"assistantId"];
+                return <label key={k} className="block">{selectedSlot.building?.name==="Sleeping Quarters"?"Sleeper":"Worker"} {i+1}
+                  <select className="block w-full bg-zinc-800 rounded-lg p-3" value={id??""} onChange={e=>onAssignSurvivor(selectedSlot.id,e.target.value||null,i===1)}>
+                    <option value="">Unassigned</option>{availableWorkers.filter(p=>p.id===id || !team.includes(p)).map(p=><option key={p.id} value={p.id}>{p.name} / {p.specialty} / {p.assignment}</option>)}
+                  </select></label>
+              })}</>}
+              {selectedSlot.building?.name === "Infirmary" && <div><label className="text-xs uppercase text-zinc-500">Patient (unassigned only)</label><select value={selectedSlot.patientSurvivorId || ""} onChange={(e) => onAssignPatient(selectedSlot.id, e.target.value || null)} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-3 text-base text-zinc-100"><option value="">No patient</option>{availablePatients.map((survivor) => <option key={survivor.id} value={survivor.id}>{survivor.name} — HP {Math.floor(survivor.health)}%</option>)}</select></div>}
+              {selectedSlot.building && selectedSlot.type !== "permanent" && <button disabled={!canUpgradeBuilding} onClick={() => onUpgradeBuilding(selectedSlot.id)} className="w-full rounded-xl border border-amber-700 bg-amber-950 px-3 py-3 font-semibold text-amber-200 disabled:opacity-40">Upgrade now {selectedSlot.building.level < selectedSlot.building.maxLevel && buildingUpgradeCost ? `— ${sandbox?"Free":formatCost(buildingUpgradeCost)}` : "— Max Level"}</button>}
             </div>
           </div>
         </div>

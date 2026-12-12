@@ -1,12 +1,13 @@
+import {Portrait} from "./CommunityLife";
 import type { Survivor } from "../lib/types";
 
 import { skillLevel } from "../lib/gameLogic";
 
 const traits = {
   Scavenger: "Daring. Finds more loot but spends 5 extra stamina per trip.",
-  Farmer: "Patient. Grows extra food but spends 25% more stamina gardening.",
-  Guard: "Vigilant. Adds watchtower defense but spends 25% more stamina on watch.",
-  Medic: "Meticulous. Makes extra medicine but spends 25% more stamina in the infirmary.",
+  Farmer: "Patient. Grows extra food.",
+  Guard: "Vigilant. Adds watchtower defense.",
+  Medic: "Meticulous. Makes extra medicine.",
 };
 
 type Props = { survivors: Survivor[] };
@@ -34,7 +35,7 @@ export default function SurvivorPanel({ survivors }: Props) {
       {survivors.map((survivor) => (
         <details key={survivor.id} className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3">
           <summary className="flex items-center justify-between gap-2">
-            <div><p className="font-bold">{survivor.name}</p><p className="text-xs text-zinc-500">{survivor.specialty} / Rank {skillLevel(survivor)}</p></div>
+            <div><p className="font-bold"><Portrait person={survivor}/> {survivor.name}</p><p className="text-xs text-zinc-500">{survivor.specialty} / Rank {skillLevel(survivor)}</p></div>
             <span className="rounded-full bg-zinc-800 px-2 py-1 text-xs text-zinc-300">{survivor.assignment}</span>
           <span className="text-xs text-zinc-300">{Math.floor(survivor.health)} HP<br/>{Math.floor(survivor.stamina)} STA</span></summary>
           <p className="text-sm">{survivor.biography} Morale {Math.floor(survivor.morale??75)}%</p>

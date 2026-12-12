@@ -1,3 +1,4 @@
+import {look} from "./look";
 import type { Slot, Survivor } from "./types";
 
 import { plots } from "./field";
@@ -54,8 +55,8 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
     box(x+rise,y-15+rise,1,2,gold);
   }
   function person(x:number,y:number,i:number,infected=false) {
-    const skin = infected ? "#a3bc70" : ["#edb278","#ad6542","#bf7852","#ffd29c"][i%4];
-    const coat = infected ? "#81344a" : ["#3e88be","#fff0bd","#d4512c","#659444"][i%4];
+    const style=!infected && people[i]?look(people[i]):null;
+    const skin=style?.skin??"#a3bc70",coat=style?.coat??"#81344a";
     const step = (frame+i)%4 < 2 ? 1 : 0;
     box(x-5,y-1,11,2,"#36403485");
     box(x-3,y-4,3,4+step,ink);
@@ -63,7 +64,10 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
     block(x-4,y-9,9,7,coat);
     block(x-5,y-15+step,11,8,skin);
     box(x-4,y-16+step,9,3,ink);
-    box(x-3,y-16+step,7,2,infected?"#61714d":["#845034","#42283b","#446552","#c56333"][i%4]);
+    box(x-3,y-16+step,7,2,style?.hair??"#61714d");
+    if(style?.style===3) box(x-7,y-14+step,15,2,gold);
+    if(style?.style===1) box(x-5,y-14+step,2,8,style.hair);
+    if(style?.style===2) box(x-3,y-9+step,7,2,style.hair);
     for (const dx of [-2,2]) box(x+dx,y-11+step,1,2,infected?"#ff4154":ink);
   }
   function facility(x:number,y:number,slot:Slot) {
@@ -172,22 +176,43 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
     }
   }
   for(const x of [14,222]) for(let y=25;y<241;y+=8) block(x,y,5,9,timber);
-  for(const x of [42,60,185,201]) tree(x,128+rand(6));
-  for(let j=0;j<4;j++) tree(28+j*14,156-rand(9));
+  tree(32,123);tree(206,125);tree(181,118);
+  // Canvas tent, guy ropes and a clothesline beside the lodge.
+  for(let j=0;j<17;j++){
+    box(49-j,116+j,2*j+1,1,ink);
+    box(50-j,116+j,j,1,"#eca252");
+    box(50,116+j,j+7,1,"#b95d3c");
+    if(j>7) box(49-Math.floor((j-7)/2),116+j,j-7,1,ink);
+  }
+  for(const x of [28,69]) block(x,135,3,15,timber);
+  box(30,137,40,1,ink);
+  ["#efca84","#93dae0","#d87455","#fff2bb"].slice(0,Math.min(4,people.length+1)).forEach((color,i)=>{
+    box(33+i*9,138,6,7,color);box(32+i*9,139,8,3,color);box(34+i*9,136,1,3,timber);
+  });
+  for(let i=0;i<18;i++){
+    const x=(i%2?174:26)+rand(40),y=149+rand(5);
+    box(x,y,1,3,"#306340");box(x-1,y,3,2,i%3?gold:"#ef8a83");
+  }
+  for(let j=0;j<3;j++) block(199+j%2*3,139+j*3,13,4,timber);
   flame(190,144);
   if(wall<=50) flame(75,29);
   for(const slot of slots) facility(...plots[slot.id],slot);
   if(hour>=20 || hour<5) box(0,0,240,250,"#19185377");
   else if(hour>=17 || hour<7) box(0,0,240,250,"#d852322e");
+  for(const x of [78,160]) for(const y of [81,153,221]){
+    block(x-1,y-9,3,10,timber);
+    if(hour>=17 || hour<7) box(x-6,y-13,13,13,"#ffbf5133");
+    block(x-2,y-11,5,6,gold);
+  }
   const patrol = [85,155,85,155];
   people.forEach((p,i)=>{
     if(p.assignment==="On Mission") return;
-    const room=slots.find(s=>s.assignedSurvivorId===p.id || s.patientSurvivorId===p.id);
+    const room=slots.find(s=>s.assistantId===p.id || s.assignedSurvivorId===p.id || s.patientSurvivorId===p.id);
     const phase = Math.abs((frame*2+i*16)%64-32);
     if(room) {
       const [x,y]=plots[room.id];
       person(x+Math.round(phase/2)-8,y+26,i);
-    } else person(patrol[i%4],(i<2?92:160)+phase,i);
+    } else person(patrol[i%4]+Math.floor(i/4)*5,(i<2?92:160)+phase,i);
   });
   for(let i=0;i<(hour>=21||hour<5?5:2);i++) person(32+i*39+Math.abs(frame%36-18),17,i,true);
 }

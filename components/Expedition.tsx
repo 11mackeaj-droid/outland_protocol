@@ -182,7 +182,7 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
   return <main className="field" onContextMenu={e=>e.preventDefault()}>
     <canvas ref={canvas} aria-label="Outlands exploration" />
     <div className="field-top">
-      <div><b>{name(initial.player.id)} / {hud.hp} HP</b> &middot; {hud.stamina} STA
+      <div><b>{name(initial.player.id)} / {hud.hp} HP</b> &middot; {hud.stamina} STA<progress className="field-energy" aria-label="Stamina" max="100" value={hud.stamina}/>
         {initial.buddy && <div className="text-teal-200">{name(initial.buddy.id)} / {hud.buddy} HP</div>}
         <div>{hud.region} / {hour.toString().padStart(2,"0")}:{String(minutes%60).padStart(2,"0")} / {hud.weather}</div>
         {hud.car && <div>Fuel {Math.ceil(hud.car.fuel)} / Condition {Math.ceil(hud.car.condition)}</div>}

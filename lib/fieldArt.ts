@@ -1,3 +1,4 @@
+import {look} from "./look";
 import { paintWorld } from "./pixelWorld";
 import type { Slot, Survivor } from "./types";
 import { fixtures, within, gear, regions, regionIndex, districts, chest, gate, highwayCount, routes, landmarks, sites, size, trees, type Actor, type Point, type Run } from "./field";
@@ -134,6 +135,31 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
       block(x-32,y-56,13,38,"#a56247");
       block(x-35,y-62,19,11,"#4e5260");
       box(x-29,y-59,6,5,gold);
+      const cx=x-26,cy=y-57;
+      if(s.id===31 || s.id===96){
+        for(let i=0;i<4;i++){
+          const a=i*Math.PI/2+run.elapsed*0.65;
+          for(let r=1;r<19;r++) box(cx+r*Math.cos(a)-1,cy+r*Math.sin(a)-1,r<8?2:4,r<8?2:4,r<8?ink:"#fff1bc");
+        }
+        block(cx-2,cy-2,5,5,brown);
+      }else if(s.id===38){
+        block(cx-9,cy-9,19,19,gold);box(cx,cy-6,2,7,ink);box(cx,cy,5,2,ink);
+      }else if(s.id===28 || s.id===81){
+        for(let j=0;j<3;j++){
+          block(cx+j*11,cy-j*4,9,35,"#803a37");
+          box(cx+j*11,cy-j*4+3,9,4,"#ffb575");
+          box(cx+j*11+Math.floor(run.elapsed*3+j)%6,cy-j*4-9,7,6,"#ded6bc99");
+        }
+      }else if(s.id===62){
+        for(let j=0;j<6;j++){
+          block(cx-16+j*12,cy+(j%2)*6,22,21,"#488049");
+          box(cx-10+j*12,cy+6+j%2*7,4,5,"#fa6540");
+        }
+      }else{
+        box(cx,cy-17,2,20,ink);
+        const flag=s.id===73?"#63dfed":s.id===11?"#ef7195":s.id===16?"#9ac768":gold;
+        for(let j=0;j<19;j++) box(cx+2+j,cy-16+Math.sin(run.elapsed*3+j/4)*2,1,10-j%3,flag);
+      }
     }
     box(x-40,y+18,86,14,"#363a3666");
     block(x-37,y-22,75,47,brown);
@@ -229,11 +255,22 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     const x=Math.round(a.x), y=Math.round(a.y)+(low?3:0),step=a===p&&!run.moving?0:Math.floor(run.elapsed*(low?4:8))%2;
     box(x-6,y,13,2,"#26353088");
     box(x-4,y-5,3,6-step,ink);box(x+2,y-5,3,5+step,ink);
+    const person=team && camp.people.find(s=>s.id===team.id);
+    const style=person && look(person);
+    if(style){coat=style.coat;skin=style.skin;}
     block(x-5,y-12,11,9,flash?"white":coat);
     block(x-6,y-19+step,13,10,skin);
     box(x-5,y-20+step,11,4,ink);
     box(x-4,y-20+step,9,2,coat);
     box(x-3,y-14+step,2,2,ink);box(x+2,y-14+step,2,2,ink);
+    if(style){
+      box(x-5,y-19+step,11,3,style.hair);
+      if(style.style===0) box(x-5,y-17+step,4,3,style.hair);
+      if(style.style===1) for(const d of [-6,5]) box(x+d,y-17+step,2,9,style.hair);
+      if(style.style===2) box(x-4,y-12+step,9,2,style.hair);
+      if(style.style===3){box(x-5,y-21+step,11,4,"#d39141");box(x-8,y-18+step,17,2,gold);}
+      if(person?.specialty==="Medic"){box(x-2,y-7,5,1,"#be4545");box(x,y-9,1,5,"#be4545");}
+    }
     if(a===p && run.kit.shield) {box(x-8,y-8,2,6,"#89fff4");box(x+7,y-8,2,6,"#89fff4");}
     if(a===p) { const side=Math.cos(run.facing)>0?-7:4; block(x+side,y-12,5,run.kit.bag?12:9,run.kit.bag?"#3f875a":"#a5744d"); }
     if(team) {

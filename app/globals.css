@@ -192,3 +192,10 @@ button:focus-visible, summary:focus-visible { outline:2px solid #ffcf77; outline
 .guide details {border:1px solid #38515d;border-radius:6px;background:#16232e;margin:8px 0;}
 .guide summary {padding:16px;color:#ffd58b;font:bold 16px monospace;}
 .guide p {font:15px/1.6 Arial;color:#dce5e7;padding:0 16px 14px;}
+
+.camp-top .vitals {display:grid;gap:2px;padding:5px 9px;border-radius:9px;line-height:1.2}
+.camp-top .vitals svg {width:19px;height:19px}
+.camp-top .vitals span:last-child {color:#efbb82;font-size:11px}
+.vitals progress,.field-energy {accent-color:#6aebc0;height:9px;width:79px}
+.field-energy {display:block;width:100%;margin:1px 0}
+.journal-link {top:calc(83px + env(safe-area-inset-top))}

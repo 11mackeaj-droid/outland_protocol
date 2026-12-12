@@ -24,14 +24,14 @@ function room(name, worker) {
   return [{ building: { ...buildings.find(b => b.name === name), level: 1 }, assignedSurvivorId: worker.id }];
 }
 
-test("specialists outperform substitutes and stop producing when exhausted", () => {
+test("specialists outperform substitutes and keep producing at zero stamina", () => {
   const [mason, elena, carter, ivy] = initialSurvivors;
   const output = (name, person) => calculateRoomProduction(room(name, person), [person], "none");
   const defense = person => calculateDefense([person], room("Watchtower", person), "none", 1, 100);
   assert.ok(defense(carter) > defense(mason));
   assert.ok(output("Garden", ivy).food > output("Garden", mason).food);
   assert.ok(output("Infirmary", elena).medicine > output("Infirmary", mason).medicine);
-  assert.equal(output("Infirmary", { ...elena, stamina: 0 }).medicine, 0);
+  assert.equal(output("Infirmary", { ...elena, stamina: 0 }).medicine, output("Infirmary",elena).medicine);
   assert.equal(skillLevel({ ...ivy, experience: 240 }), 5);
   assert.ok(output("Garden", { ...ivy, experience: 24 }).food > output("Garden", ivy).food);
 });
@@ -51,4 +51,21 @@ test("each mode keeps its own campaign and checkpoint",()=>{
   assert.equal(new Set(keys).size,6);
   assert.equal(keys[0],autoKey);
   assert.equal(keys[1],checkpointKey);
+});
+
+import {capacity,workers,benefits} from "./lib/gameLogic.ts";
+test("upgraded facilities support a second worker and exclude absent crew",()=>{
+  const [a,b]=initialSurvivors;
+  for(const building of buildings) {
+    const one={...building,level:1}, two={...one,level:2};
+    assert.equal(capacity(one),building.name==="Storage"?0:1);
+    assert.equal(capacity(two),building.name==="Storage"?0:2);
+    assert.notDeepEqual(benefits(one,[a]),benefits(two,[a]));
+  }
+  const slot={...room("Workshop",a)[0],assistantId:b.id};
+  slot.building.level=2;
+  assert.equal(calculateRoomProduction([slot],[a,b],"none").materials,1.8);
+  assert.equal(calculateRoomProduction([slot],[b],"none").materials,0.9);
+  assert.deepEqual(workers(slot,[a,{...b,assignment:"On Mission"}]),[a]);
+  assert.deepEqual(workers({...slot,patientSurvivorId:b.id},[a,b]),[a]);
 });

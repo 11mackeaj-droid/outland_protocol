@@ -3,7 +3,7 @@ import {gear,requiredRanks,regions} from "../lib/field";
 import {projects} from "../lib/campaign";
 
 const topics=[
-  ["Your first day","Walk to a + plot in the upper row of Haven. Choose Build exterior, plant a Garden, then go back after construction and assign Ivy. Check supplies by tapping the clock. A Water Collector and a staffed Watchtower help keep the camp running.",
+  ["Your first day","Walk to a + plot in the upper row of Haven. Choose Build exterior, plant a Garden, then go back after construction and assign your founder (Farmers grow more). Check supplies by tapping the clock. A Water Collector and a staffed Watchtower help keep the camp running.",
    "Tap Travel or walk south between the indoor plots to the gate. Pick someone rested and take a companion. Search a gold crate, then follow the lodge heading home. At the gate use Return home to unload. Check Menu > Defense before 22:00."],
   ["Touch and keyboard controls","Touch any open spot on the left half and drag to move. Lift to stop. Keep that thumb down while the other holds Run or Strike. Crouch toggles slow, quiet movement. A nearby door, crate or car adds an action button.",
    "WASD or arrows move. Shift runs. E interacts. I opens Bag and M opens Map. Escape opens Menu in Haven or pauses the field. In the field, Space strikes, C crouches, Q cycles unlocked gear, R charges Star Core and F toggles the flashlight.",
@@ -13,7 +13,7 @@ const topics=[
    "In Campaign, Recovery can restore a pre-survival backup if one exists. If the community is lost, load a checkpoint or start a new community from Menu."],
   ["Survivors, ranks and loadouts","Crew lets you switch your active character. Select a survivor to inspect their specialty, assignment, morale and needs. Choose Travel to confirm your party. Each traveler needs over 25 HP and at least 20 stamina. Travelers leave their jobs, so assign replacements.",
    "Each survivor earns 1 XP per active work tick, 8 per completed dispatch, 1 per field kill and 2 per new outdoor crate brought back. A rank takes 24 XP, up to rank 5. End the trip to apply field XP. Rank improves specialty bonuses.",
-   "Farmers improve food, medics produce more medicine and guards strengthen staffed towers. Specialists tire faster in their roles. Scavengers recover more on dispatch at a stamina cost.",
+   "Farmers improve food, medics produce more medicine and guards strengthen staffed towers. Everyone recovers stamina while working at home. Scavengers recover more on dispatch at a stamina cost.",
    "Open Bag and choose a loadout. Locked slots show the required rank. Previously equipped gear stays available to its owner.",
    ...gear.map((g,id)=>"Rank "+requiredRanks[id]+" / "+g.name+" / "+g.description+". Costs "+g.cost+" stamina.")],
   ["Bag, equipment and storage","Choose a resource icon. In Haven, Pack one transfers from community storage to this survivor. Deposit moves it back. Successful returns unload supplies automatically. Excess above camp storage stays packed.",
@@ -30,12 +30,12 @@ const topics=[
    "Deaths are permanent outside Sandbox. If a trip goes badly, use Pause > Request rescue before HP reaches zero. Rescue costs health. Your haul stays on the ground for recovery."],
   ["Cars and cargo","Approach a parked car, select Drive and steer with movement controls. Roads are faster and gentler on the vehicle. Off-road travel costs condition. Engines draw attention.",
    "Select Park to leave. Open Bag beside the vehicle to Store and Take cargo, use fuel to refuel or materials to repair. Cars carry up to 80 units and stay where parked."],
-  ["Haven, staffing and upgrades","Upper plots are outdoors and lower plots are indoors. Walk to a building to assign a worker or upgrade it. A new facility takes 60 game minutes, or 30 with an engineer assigned. A paused clock or open camp panel stops construction.",
+  ["Haven, staffing and upgrades","Upper plots are outdoors and lower plots are indoors. Walk to a building to assign a worker or upgrade it. A new facility takes 60 game minutes, or 30 with an engineer assigned. Staffing costs no stamina. Level 2 opens a second position. Both workers contribute and earn experience. Assigning a worker moves them from their previous room. A paused clock or open camp panel stops construction.",
    "Approach the central Command Center to choose Farmstead for food, Industrial for materials or Fortified for defense. Base upgrades require four survivors. Storage increases resource limits. Sleeping Quarters add two beds per level and restore stamina.",
    "Menu offers time controls, an event log and dispatch missions. A dispatch sends another survivor out automatically. Riskier locations can cost stamina and cause injuries or failed trips."],
-  ["Production, farms and research","Open Community for water, beds, power and the kitchen garden. A Water Collector adds water. Low water hurts food production. A staffed Generator burns fuel and raises workshop output. Workshops produce materials. Recycling Plants recover materials and fuel.",
+  ["Production, farms and research","Trade twice with a group to recruit. Community also lets two unrelated adults raise a new crew member over five game days. Open Community for water, beds, power and the kitchen garden. A Water Collector adds water. Low water hurts food production. A staffed Generator burns fuel and raises workshop output. Workshops produce materials. Recycling Plants recover materials and fuel.",
    "A Garden or Greenhouse lets you plant bonus crops. Radishes take 3 game hours and 4 water. Beans take 8 hours and 6 water. Return to Community to harvest before storage fills.",
-   "Research earns 1 RP per game hour plus 1 per level of each staffed Radio Room. Spend points in Menu > Research.",
+   "Research earns 1 RP per game hour plus 1 per worker per Radio Room level. Spend points in Menu > Research.",
    ...projects.map(p=>p.name+" / "+p.cost+" RP / "+p.effect)],
   ["Raids and defense","At 22:00 Haven faces a raid, even during field trips. Check Menu > Defense for power, current odds and wall condition. Staff towers and improve the base. A barricade costs 8 materials and adds 12 defense for one raid. Spend 10 materials to restore up to 25 wall integrity.",
    "Raids can cost supplies and injure residents. A collapsed wall can destroy a facility. Check the event log after you return."],
