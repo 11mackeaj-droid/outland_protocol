@@ -1,10 +1,7 @@
 import type { Slot, Survivor } from "./types";
 
-export const plots: Record<string, [number, number]> = {
-  "ext-1": [51, 63], "ext-3": [120, 63], "ext-2": [189, 63],
-  command: [120, 136],
-  "int-1": [51, 204], "int-3": [120, 204], "int-2": [189, 204],
-};
+import { plots } from "./field";
+export { plots };
 
 const ink = "#30263a", timber = "#8d503b", sand = "#efbd79", gold = "#ffe797";
 const roofs: Record<string, string> = {

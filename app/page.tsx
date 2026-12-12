@@ -2,7 +2,8 @@
 
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import Expedition, { Departure } from "../components/Expedition";
-import { newRun, type Run } from "../lib/field";
+import Atlas from "../components/Atlas";
+import { newRun, travel, type Point, type Run } from "../lib/field";
 import Perimeter from "../components/Perimeter";
 import { autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
 import { getActiveSlotWorker, specialtyBonus } from "../lib/gameLogic";
@@ -55,6 +56,7 @@ export default function Home() {
 }
 
 function Game({ save, blocked, restore }: { save: Campaign | null; blocked: boolean; restore: (save: Campaign) => void }) {
+  const [pin, mark] = useState<Point|null>(null);
   const [run, setRun] = useState<Run | null>(save?.run ?? null);
   const [research, setResearch] = useState(save?.research ?? 0);
   const [unlocked, setUnlocked] = useState<string[]>(save?.unlocked ?? []);
@@ -331,6 +333,7 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   }
 
   function returnHome(trip: Run, rescue: boolean) {
+    mark(trip.pin);
     setRun(null);
     setActiveTab("shelter");
     setSpeed(0);
@@ -354,7 +357,7 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
       " " + trip.kills + " zombies defeated.", rescue ? "warning" : "success");
   }
 
-  if (run) return <Expedition initial={run} people={survivors} save={setRun} finish={returnHome} />;
+  if (run) return <Expedition slots={slots} wall={wallIntegrity} hour={hour} initial={run} people={survivors} save={setRun} finish={returnHome} />;
 
   return (
     <main className="game-shell flex h-dvh flex-col bg-[#202932] text-zinc-100">
@@ -382,11 +385,16 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
       <BottomNav activeTab={activeTab} onTabChange={setActiveTab} open={setPanel} />
       <EventToasts toasts={toasts} />
       <SideDrawer title={panel ?? ""} open={!!panel} onClose={() => setPanel(null)}>
-        {panel === "Explore" && <Departure people={survivors} start={(player, buddy) => {
+        {panel === "Explore" && <Departure people={survivors} start={(player, buddy, inside) => {
           setPanel(null);
-          setRun(newRun(player, buddy));
+          const trip=newRun(player,buddy);
+          trip.pin=pin;
+          if(inside) travel(trip,true);
+          setRun(trip);
         }} />}
+        {panel === "World map" && <Atlas pin={pin} mark={mark} />}
         {panel === "Menu" && <div className="space-y-4">
+          <button className="action" onClick={() => setPanel("World map")}>World map</button>
           <button className="action" onClick={() => setPanel("Research")}>Research / {research} RP</button>
           <button className="action" onClick={() => setPanel("Log")}>Event log</button>
           <button className="action" onClick={() => setPanel("Supplies")}>Supply details</button>
