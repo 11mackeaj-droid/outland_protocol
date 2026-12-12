@@ -1,8 +1,8 @@
-import {ready,citizen,infected as walker,tile} from "./sprites";
+import {ready,citizen,tile} from "./sprites";
 import {look} from "./look";
 import type { Slot, Survivor } from "./types";
 
-import { plots } from "./field";
+import { bounds, plots } from "./field";
 export { plots };
 
 const ink = "#30263a", timber = "#8d503b", sand = "#efbd79", gold = "#ffe797";
@@ -59,13 +59,12 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
     box(x,y-6,2,6,gold);
     box(x+rise,y-15+rise,1,2,gold);
   }
-  function person(x:number,y:number,i:number,infected=false) {
+  function person(x:number,y:number,i:number) {
     if(library){
-      if(infected) walker(ctx,{x,y,hp:1,hit:0,fast:false},{x:120,y:120},frame/6);
-      else citizen(ctx,people[i],x,y,(frame+i)%4<2?1:0);
+      citizen(ctx,people[i],x,y,(frame+i)%4<2?1:0);
       return;
     }
-    const style=!infected && people[i]?look(people[i]):null;
+    const style=people[i]?look(people[i]):null;
     const skin=style?.skin??"#a3bc70",coat=style?.coat??"#81344a";
     const step = (frame+i)%4 < 2 ? 1 : 0;
     box(x-5,y-1,11,2,"#36403485");
@@ -78,7 +77,7 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
     if(style?.style===3) box(x-7,y-14+step,15,2,gold);
     if(style?.style===1) box(x-5,y-14+step,2,8,style.hair);
     if(style?.style===2) box(x-3,y-9+step,7,2,style.hair);
-    for (const dx of [-2,2]) box(x+dx,y-11+step,1,2,infected?"#ff4154":ink);
+    for (const dx of [-2,2]) box(x+dx,y-11+step,1,2,ink);
   }
   function facility(x:number,y:number,slot:Slot) {
     const name = slot.building?.name;
@@ -217,19 +216,69 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
     return;
   }
   const east=slots.some(s=>s.id==="east-hall");
-  for(let x=-4;x<256;x+=13) tree(x,19+rand(8));
-  for(let y=31;y<260;y+=14) { tree(3,y);if(!east) tree(237,y); }
+  const level=slots.find(s=>s.id==="command")?.building?.level??1;
+  const {left,top,right}=bounds(level,east);
+  const west=level>=2,north=level>=3;
+  const westTop=level===5?top:0;
+  function turf(x:number,y:number,w:number,h:number,color:string){
+    box(x,y,w,h,color);
+    if(library)for(let i=0;i<w*h/340;i++)tile(ctx,i%6?"weed":"flowers",x+rand(w-10),y+rand(h-10),9,9);
+  }
+  function rail(x:number,y:number){
+    block(x,y,8,11,timber);box(x+1,y+1,6,3,sand);
+  }
+  if(west){
+    turf(left,westTop,-left,250-westTop,"#88ae50");
+    if(level>=4)turf(left,0,92,250,"#989574");
+    for(let x=left+14;x<20;x+=8){
+      rail(x,232);
+      if(level<5 || Math.abs(x+98)>13)rail(x,18);
+    }
+    for(let y=westTop+22;y<237;y+=8)rail(left+13,y);
+    for(let y=westTop+31;y<254;y+=16)tree(left+4,y);
+    for(let x=left;x<2;x+=13)tree(x,westTop+18);
+    path(left+39,154,10-left,12);
+    path(-17,79,12,152);
+    for(const y of [82,222])path(-54,y,46,10);
+    if(library){
+      for(const x of [-72,-54,-36])tile(ctx,"fruitTree",x,93,18,36);
+      tile(ctx,"well",-57,115,18,30);
+      for(const x of [-71,-36])tile(ctx,"bush",x,130);
+      for(const y of [134,171])tile(ctx,"lamp",8,y,12,27);
+    }
+    if(level>=4){
+      path(-100,80,12,150);
+      for(const y of [82,222])path(-146,y,99,10);
+      if(library)for(const y of [95,169,204])tile(ctx,"cone",-115,y,10,10);
+    }
+  }
+  if(north){
+    turf(0,top,240,-top,"#779d68");
+    const start=level===5?left+14:14;
+    for(let x=start;x<228;x+=8)rail(x,top+19);
+    for(let y=top+25;y<26;y+=8){
+      if(level<5)rail(14,y);
+      rail(222,y);
+    }
+    path(level===5?-145:40,-5,level===5?342:158,12);
+    for(const x of [79,149])path(x,-3,12,55);
+    if(level===5)path(-100,-3,12,87);
+    if(library)for(let x=start+9;x<220;x+=20)tile(ctx,"flowers",x,8,10,9);
+  }
+  for(let x=-4;x<240;x+=13) tree(x,top+19+rand(6));
+  for(let y=31;y<260;y+=14) { if(!west)tree(3,y);if(!east) tree(237,y); }
   path(79,47,12,182);path(149,47,12,182);
   for(const y of [82,154,222]) path(41,y,158,10);
   path(114,124,12,126);
   for(let x=16;x<228;x+=8) {
     for(const y of [25,239]) {
+      if(north && y===25 && (Math.abs(x-80)<=10 || Math.abs(x-152)<=10))continue;
       if(y===239 && x>=104 && x<136) continue;
       if(wall<60 && x%40===0) continue;
       block(x,y-7,8,12,timber);box(x+1,y-6,6,3,sand);
     }
   }
-  for(const x of [14,222]) for(let y=25;y<241;y+=8) block(x,y,5,9,timber);
+  for(const x of [14,222]) for(let y=25;y<241;y+=8) if(x!==14 || !west || y<145 || y>=170)block(x,y,5,9,timber);
   if(east){
     box(240,0,100,250,"#8cb94e");
     for(let i=0;i<170;i++) box(241+rand(96),rand(250),2,2,i%7?"#78a94a":gold);
@@ -271,8 +320,8 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
   }}));
   if(visitor)buildings.push(visitor);
   buildings.sort((a,b)=>a.y-b.y).forEach(o=>o.draw());
-  if(hour>=20 || hour<5) box(0,0,east?340:240,250,"#19185377");
-  else if(hour>=17 || hour<7) box(0,0,east?340:240,250,"#d852322e");
+  if(hour>=20 || hour<5) box(left,top,right-left,250-top,"#19185377");
+  else if(hour>=17 || hour<7) box(left,top,right-left,250-top,"#d852322e");
   for(const x of [78,160]) for(const y of [81,153,221]){
     block(x-1,y-9,3,10,timber);
     if(hour>=17 || hour<7) box(x-6,y-13,13,13,"#ffbf5133");
@@ -316,5 +365,4 @@ export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people:
       }else block(workerX+2,y+7,8,4,"#788d8f");
     }else person(i%2?155:85,92+(i%3)*41+phase,i);
   });
-  for(let i=0;i<(hour>=21||hour<5?5:2);i++) person(32+i*39+Math.abs(frame%36-18),17,i,true);
 }

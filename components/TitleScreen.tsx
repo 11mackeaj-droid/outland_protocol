@@ -3,7 +3,7 @@ import Guide from "./Guide";
 import { saveKeys, type PlayMode } from "../lib/campaign";
 
 const choices = [
-  ["Campaign","Keep a community alive through scavenging, building and night raids."],
+  ["Campaign","Keep a community alive through scavenging, building and exploration."],
   ["Story","Last Light / Follow a broken radio signal and bring a stranger home."],
   ["Sandbox","Free construction, unlocked research and invulnerable explorers."],
 ] as const;

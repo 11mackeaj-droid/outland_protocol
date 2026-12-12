@@ -50,7 +50,7 @@ export const assignments: Assignment[] = ["Unassigned", "Farming", "Guard Duty",
 export const basePathInfo: Record<BasePath, { label: string; bonus: string }> = {
   none: { label: "No path selected", bonus: "Upgrade Command Center to choose a base path." },
   farmstead: { label: "Farmstead Compound", bonus: "Permanent garden bonus, better food output, stronger long-term survival." },
-  fortified: { label: "Fortified Yard", bonus: "Stronger walls, better defense, safer night attacks." },
+  fortified: { label: "Fortified Yard", bonus: "30% more defense for safer dispatch missions." },
   industrial: { label: "Industrial Depot", bonus: "Better materials, generator value, and building upgrade speed." },
 };
 

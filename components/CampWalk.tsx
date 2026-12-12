@@ -30,6 +30,7 @@ export default function CampWalk({leader,people,slots,wall,hour,frozen,open,sele
     const ctx=canvas.current?.getContext("2d");
     if(!ctx) return;
     const r=game.current;
+    r.havenLevel=slots.find(s=>s.id==="command")?.building?.level??1;
     r.east=slots.some(s=>s.id==="east-hall");
     const key=(a:string,b:string)=>Number(keys.current.has(a)||keys.current.has(b));
     if(!frozen) step(r,{

@@ -18,7 +18,8 @@ test("lodge return, boundaries and collision",()=>{
 test("walkers pursue and deal damage, strikes defeat them",()=>{
   const r=newRun(people[0]);
   r.departed=true;
-  r.enemies=[{x:gate.x+20,y:gate.y,hp:2,fast:false,hit:0}];
+  Object.assign(r.player,{x:120,y:200});
+  r.enemies=[{x:140,y:200,hp:2,fast:false,hit:0}];
   tick(r,1);
   assert.ok(r.player.hp<100);
   tick(r,1,{attack:true});
@@ -249,10 +250,11 @@ test("East Meadow is gated until purchased and each plot has a connected approac
     assert.ok(visited.has((x-1)+","+(y-y%2+16)));
   }
 });
-test("hordes converge, retain casualties, reach outposts and disperse",()=>{
+test("hordes stay in the wild, retain casualties and disperse",()=>{
   assert.equal(march([],480,[]).length,0);
   const group=march([],1920,[]);
-  const origin=distance(group[0],gate);
+  const wild=sites[group[0].swarm.target];
+  const origin=distance(group[0],wild);
   group[0].hp=0;
   let next=group;
   for(let time=1930;time<2760;time+=10){
@@ -260,11 +262,11 @@ test("hordes converge, retain casualties, reach outposts and disperse",()=>{
     assert.ok(next.every(e=>!blocked(e)));
     assert.equal(next.filter(e=>e.hp).length,4);
   }
-  assert.ok(distance(next[1],gate)<origin);
+  assert.ok(distance(next[1],wild)<origin);
   assert.equal(march(next,2760,[]).length,0);
   for(const site of sites.slice(0,100)){
     const attack=march([],3360,[site.id]);
-    assert.ok(attack.every(e=>e.swarm.target===site.id && !blocked(e)));
+    assert.ok(attack.every(e=>e.swarm.target!==site.id && !blocked(e) && !havenSafe(e)));
   }
 });
 test("friendships are mutual, can recover from rivalry and survive a save",()=>{
@@ -276,4 +278,40 @@ test("friendships are mutual, can recover from rivalry and survive a save",()=>{
   assert.equal(crew[0].bonds[b.id],crew[1].bonds[a.id]);
   assert.ok(crew[1].loyalty>rivals[1].loyalty);
   assert.equal(people[0].bonds,undefined);
+});
+
+import {expandHaven,havenSafe} from "./lib/field.ts";
+import {initialSlots} from "./lib/gameData.ts";
+test("Haven protects returning travelers and companions even after departure",()=>{
+  const r=newRun(people[0],people[1]);
+  assert.ok(r.enemies.every(e=>!havenSafe(e)));
+  r.departed=true;
+  r.enemies=[{...gate,hp:8,hit:0,fast:true}];
+  tick(r,3);
+  assert.equal(r.player.hp,100);
+  assert.equal(r.buddy.hp,100);
+});
+test("every upgrade has connected plots, keeps buildings and loads exactly once",()=>{
+  for(const east of [false,true])for(let level=1;level<=5;level++){
+    const old=structuredClone(east?[...initialSlots,...eastPlots]:initialSlots);
+    old[1].assignedSurvivorId="ivy";
+    const slots=expandHaven(old,level);
+    assert.equal(slots.length,old.length+[0,0,2,5,8,10][level]);
+    assert.deepEqual(expandHaven(slots,level),slots);
+    assert.equal(slots[1].assignedSurvivorId,"ivy");
+    const visited=new Set(),queue=[[120,156]];
+    for(let i=0;i<queue.length;i++){
+      const [x,y]=queue[i],key=x+","+y;
+      if(visited.has(key)||baseBlocked({x,y},east,level))continue;
+      visited.add(key);queue.push([x+2,y],[x-2,y],[x,y+2],[x,y-2]);
+    }
+    for(const s of slots){
+      const [x,y]=plots[s.id];
+      assert.ok(visited.has((x-x%2)+","+(y-y%2+16)),s.id+" level "+level);
+    }
+    assert.equal(visited.has("-48,160"),level>=2);
+    assert.equal(visited.has("120,-6"),level>=3);
+    assert.equal(visited.has("-140,160"),level>=4);
+    assert.equal(visited.has("-48,-6"),level>=5);
+  }
 });

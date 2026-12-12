@@ -5,7 +5,7 @@ import Expedition, { Departure } from "../components/Expedition";
 import { allocateStorage, neighbors, recruit, simulateGroup, type Neighbor, type Colony, type Crop, type Project } from "../lib/community";
 import Atlas from "../components/Atlas";
 import {eastPlots,sharedTime} from "../lib/community";
-import { march, nextStoryChapter, gear, blocked as blockedAt, sites, keepWorld, restoreWorld, type WorldSave, newRun, type Point, type Run } from "../lib/field";
+import { expandHaven, march, nextStoryChapter, gear, blocked as blockedAt, sites, keepWorld, restoreWorld, type WorldSave, newRun, type Point, type Run } from "../lib/field";
 import TitleScreen from "../components/TitleScreen";
 import CampWalk from "../components/CampWalk";
 import {Portrait,Family} from "../components/CommunityLife";
@@ -14,7 +14,7 @@ import Guide from "../components/Guide";
 import Pack from "../components/Pack";
 import { modeKey, type PlayMode, legacyKey, autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
 import { benefits, workers, specialtyBonus } from "../lib/gameLogic";
-import BaseStatus from "../components/BaseStatus";
+
 import type { Panel } from "../components/BottomNav";
 import BuildModal from "../components/BuildModal";
 import EventLog from "../components/EventLog";
@@ -25,7 +25,7 @@ import SideDrawer from "../components/SideDrawer";
 import SurvivorPanel from "../components/SurvivorPanel";
 import TopBar from "../components/TopBar";
 import { initialSlots, initialSurvivors, scavengeLocations, startingResources } from "../lib/gameData";
-import { calculateDefense, calculateRoomProduction, canAfford, canAffordBuilding, clampResources, formatGameTime, getBaseUpgradeCost, getBuildingUpgradeCost, getStorageCaps, payBuildingCost, payCost, raidForecast, resolveNightAttack } from "../lib/gameLogic";
+import { calculateDefense, calculateRoomProduction, canAfford, canAffordBuilding, clampResources, formatGameTime, getBaseUpgradeCost, getBuildingUpgradeCost, getStorageCaps, payBuildingCost, payCost } from "../lib/gameLogic";
 import type { Assignment, BasePath, Building, MapMission, Mission, ResourceKey, ResourceMap, ScavengeLocation, Slot } from "../lib/types";
 
 function generateMapMissions(currentMinute: number): MapMission[] {
@@ -111,14 +111,14 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
   const [unlocked, setUnlocked] = useState<string[]>(save?.unlocked ?? (sandbox?projects.map(project=>project.id):[]));
   const [saveError, setSaveError] = useState(blocked);
   const [panel, setPanel] = useState<Panel | null>(mode==="Story" && !save?"Journal":null);
-  const [slots, setSlots] = useState<Slot[]>(save?.slots ?? initialSlots);
+  const [slots, setSlots] = useState<Slot[]>(()=>expandHaven(save?.slots??initialSlots,save?.baseLevel??1));
   const [survivors, setSurvivors] = useState(save?.survivors?.map(s=>({...s,legacyGear:s.legacyGear??s.loadout})) ?? [founder]);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [minutes, setMinutes] = useState(save?.minutes ?? 8 * 60);
   const [missions, setMissions] = useState<Mission[]>(save?.missions ?? []);
   const [speed, setSpeed] = useState(1);
-  const [barricade, setBarricade] = useState(save?.barricade ?? false);
-  const [wallIntegrity, setWallIntegrity] = useState(save?.wallIntegrity ?? 100);
+  const barricade=save?.barricade??false;
+  const wallIntegrity=100;
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [baseLevel, setBaseLevel] = useState(save?.baseLevel ?? 1);
   const [basePath, setBasePath] = useState<BasePath>(save?.basePath ?? "none");
@@ -179,10 +179,9 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
   const storageCaps = useMemo(() => getStorageCaps(slots, baseLevel), [slots, baseLevel]);
   const roomProduction = useMemo(() => calculateRoomProduction(slots, survivors, basePath), [slots, survivors, basePath]);
   const swarm=(run?.enemies??field?.enemies??[]).filter(e=>e.hp && e.swarm);
-  const destination=swarm[0]?.swarm?.target??-1;
-  const pressure=!sandbox && destination<0?swarm.length*2:0;
   const expanded=slots.some(s=>s.id==="east-hall");
   const defense = (unlocked.includes("steel") ? 6 : 0) + (barricade ? 12 : 0) + useMemo(() => calculateDefense(survivors, slots, basePath, baseLevel, wallIntegrity), [survivors, slots, basePath, baseLevel, wallIntegrity]);
+  const escort=Math.min(50,Math.floor(defense/2));
   const power=resources.fuel>0?Math.max(0,...outputs.map(o=>o.power||0)):0;
   const powered=power>0;
   const collectors=outputs.reduce((a,b)=>a+(b.water||0),0);
@@ -204,44 +203,6 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
     pushToast(message, type);
   }
 
-  function destroyRandomBuildingAfterBreach(eventTime: string, roll: () => number) {
-    const destroyableSlots = slots.filter((slot) => slot.type !== "permanent" && slot.building);
-    if (destroyableSlots.length === 0) {
-      addEvent(`${eventTime} — The wall was breached, but there were no facilities left to destroy.`, "danger");
-      return;
-    }
-    const destroyedSlot = destroyableSlots[Math.floor(roll() * destroyableSlots.length)];
-    setSurvivors(prev => prev.map(person => person.id === destroyedSlot.assignedSurvivorId || person.id===destroyedSlot.assistantId
-      ? { ...person, assignment: "Unassigned" } : person));
-    setSlots((prev) => prev.map((slot) => slot.id === destroyedSlot.id ? { ...slot, building: null, assistantId:null, assignedSurvivorId: null, patientSurvivorId: null } : slot));
-    addEvent(`${eventTime} — BREACH! ${destroyedSlot.building?.name} was destroyed and must be rebuilt.`, "danger");
-  }
-
-  function applyWallDamage(amount: number, eventTime: string, roll: () => number) {
-    const next = Math.max(0, wallIntegrity - amount);
-    setWallIntegrity(next || 35);
-    if (!next) {
-      destroyRandomBuildingAfterBreach(eventTime, roll);
-      addEvent(eventTime + " - Wall collapsed. Emergency repairs restored 35 integrity.", "danger");
-    } else {
-      addEvent(eventTime + " - Wall lost " + amount + " integrity. " + next + "/100 left.", next <= 25 ? "danger" : "warning");
-    }
-  }
-
-  function braceWall() {
-    if (barricade || resources.materials < 8) return;
-    setResources(prev => payCost(prev, { materials: 8 }));
-    setBarricade(true);
-    addEvent(time + " - Barricade ready. +12 defense for the next raid.", "success");
-  }
-
-  function repairWall() {
-    if (resources.materials < 10 || wallIntegrity >= 100) return;
-    setResources((prev) => clampResources({ ...prev, materials: Math.max(0, prev.materials - 10) }, storageCaps));
-    setWallIntegrity((prev) => Math.min(100, prev + 25));
-    addEvent(`${time} — Wall repaired by ${Math.min(25, 100 - wallIntegrity)} integrity.`, "success");
-  }
-
   const tick = useEffectEvent((roll: () => number) => {
     const prevMinutes = minutes;
     const nextMinutes = prevMinutes + 10;
@@ -259,7 +220,6 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
         return {...saved,enemies:march(saved.enemies,nextMinutes,saved.world.posts)};
       });
     }
-    if(nextMinutes>=1920 && nextMinutes%1440===480) addEvent("Horde spotted. Open the world map to see its route.","warning");
     if(nextMinutes%1440===1080){
       for(const s of slots){
         const pair=workers(s,survivors);
@@ -361,29 +321,6 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
       return { ...survivor, needs:survivor.needs && {...survivor.needs,infection:Math.max(0,survivor.needs.infection-(resources.medicine>=0.1?1:0))}, health: Math.min(100, survivor.health + healingAmount * (unlocked.includes("clinic") ? 2 : 1)) };
     }));
 
-    if (!sandbox && currentTime.hour === 22 && currentTime.minute === 0) {
-      if(swarm.length && destination>=0){
-        const loss=swarm.length*2;
-        if(colonies.some(c=>c.site===destination)){
-          setColonies(prev=>prev.map(c=>c.site===destination?{...c,stock:Math.max(0,c.stock-loss),morale:Math.max(10,c.morale-loss)}:c));
-        }else setResources(prev=>payCost(prev,{[sites[destination].loot]:swarm.length}));
-        addEvent("Horde hit "+sites[destination].kind+" #"+destination+". Supplies lost.","danger");
-      }
-      const attack = resolveNightAttack(defense, raidForecast(minutes, defense).power+pressure);
-      setBarricade(false);
-      const wallDamage = attack.success ? 5 + Math.floor(roll() * 8) : 18 + Math.floor(roll() * 18);
-      applyWallDamage(wallDamage, currentTime.time, roll);
-      const cost = attack.success ? { ammo: 2 } : { ammo: 4, food: 6, materials: 5 };
-      setResources(prev => payCost(prev, cost));
-      const home = survivors.filter(person => !away(person.id) && person.assignment !== "On Mission" && person.health > 15);
-      const victim = !attack.success && home[Math.floor(roll() * home.length)];
-      if (victim) {
-        setSurvivors(prev => prev.map(person => person.id === victim.id
-          ? { ...person, health: Math.max(15, person.health - 15) } : person));
-      }
-      const loss = attack.success ? "Up to 2 ammo spent." : "Lost up to 4 ammo, 6 food and 5 materials.";
-      addEvent(currentTime.time + " - " + attack.message + " " + loss + (victim ? " " + victim.name + " was injured." : ""), attack.success ? "warning" : "danger");
-    }
     setMinutes(nextMinutes);
   });
 
@@ -423,13 +360,13 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
   }
 
   function upgradeBase(path: BasePath) {
-    if (baseLevel >= 5 || survivors.length < 4) return;
+    if (baseLevel >= 5 || (!sandbox && survivors.length < Math.min(4,baseLevel+1))) return;
     const cost = getBaseUpgradeCost(baseLevel);
     if (!sandbox && !canAfford(resources, cost)) return;
     if(!sandbox) setResources((prev) => clampResources(payCost(prev, cost), storageCaps));
     setBaseLevel((prev) => prev + 1);
     setBasePath(path);
-    setSlots((prev) => prev.map((slot) => slot.id === "command" && slot.building ? { ...slot, building: { ...slot.building, level: slot.building.level + 1 } } : slot));
+    setSlots(prev=>expandHaven(prev,baseLevel+1));
     addEvent(`${time} — Base upgraded to level ${baseLevel + 1}. Path set to ${path}.`, "success");
   }
 
@@ -471,7 +408,7 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
     const survivor = survivors.find((person) => person.id === survivorId);
     if (!survivor) return;
     const mapLocation = location as MapMission;
-    const mission: Mission = { id: `${location.id}-${survivor.id}-${Date.now()}`, survivorId: survivor.id, survivorName: survivor.name, locationName: location.name, departAtMinute: minutes, returnAtMinute: minutes + location.durationMinutes, loot: location.loot, risk: location.risk, injuryChance: (unlocked.includes("sensors") ? 0.5 : 1) * (location.risk === "High" ? 0.45 : location.risk === "Medium" ? 0.2 : 0.08), failureChance: location.risk === "High" ? 0.35 : location.risk === "Medium" ? 0.15 : 0.05, mapX: mapLocation.mapX, mapY: mapLocation.mapY, icon: mapLocation.icon };
+    const mission: Mission = { id: `${location.id}-${survivor.id}-${Date.now()}`, survivorId: survivor.id, survivorName: survivor.name, locationName: location.name, departAtMinute: minutes, returnAtMinute: minutes + location.durationMinutes, loot: location.loot, risk: location.risk, injuryChance: (1-escort/100) * (unlocked.includes("sensors") ? 0.5 : 1) * (location.risk === "High" ? 0.45 : location.risk === "Medium" ? 0.2 : 0.08), failureChance: location.risk === "High" ? 0.35 : location.risk === "Medium" ? 0.15 : 0.05, mapX: mapLocation.mapX, mapY: mapLocation.mapY, icon: mapLocation.icon };
     setMissions((prev) => [...prev, mission]);
     setSurvivors((prev) => prev.map((person) => person.id === survivorId ? { ...person, assignment: "On Mission" } : person));
     setSlots(prev=>prev.map(s=>({...s,assignedSurvivorId:s.assignedSurvivorId===survivorId?null:s.assignedSurvivorId,assistantId:s.assistantId===survivorId?null:s.assistantId,patientSurvivorId:s.patientSurvivorId===survivorId?null:s.patientSurvivorId})));
@@ -547,7 +484,7 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
     setGroups(prev=>prev.map(a=>a.id===g.id?g:a));
   }
   const occupied=survivors.length+Number(!!family);
-  const beds=4+slots.reduce((n,s)=>n+(s.building?.name==="Sleeping Quarters"?s.building.level*2:0),0);
+  const beds=3+baseLevel+slots.reduce((n,s)=>n+(s.building?.name==="Sleeping Quarters"?s.building.level*2:0),0);
   const hasFarm=slots.some(s=>s.building?.name==="Garden" || s.building?.name==="Greenhouse");
 
   const goods=lockers[leader?.id]??{food:0,medicine:0,materials:0,fuel:0,ammo:0};
@@ -696,7 +633,6 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
           <button className="action" onClick={() => setPanel("Research")}>Research / {research} RP</button>
           <button className="action" onClick={() => setPanel("Log")}>Event log</button>
           <button className="action" onClick={() => setPanel("Supplies")}>Base status & supplies</button>
-          <button className="action" onClick={() => setPanel("Defense")}>Manage defense</button>
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className={saveError ? "text-red-300" : "text-zinc-400"}>{saveError ? "Autosave unavailable" : "Autosave on this device"}{!speed && " / Paused"}</span>
             <div className="flex gap-2">
@@ -721,9 +657,8 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
               })}
             </div>
         </>}
-        {panel === "Defense" && <><p>Horde pressure +{pressure} to raid strength</p><BaseStatus minutes={minutes} defense={defense} pressure={pressure} wallIntegrity={wallIntegrity} materials={resources.materials} ready={barricade} brace={braceWall} onRepairWall={repairWall} /></>}
         {panel === "Supplies" && <><h2 className="mb-3 text-lg font-bold text-amber-200">Haven / Level {baseLevel} &middot; Day {day} {time}</h2>
-        <div className="grid grid-cols-2 gap-2 mb-4 text-sm">{["Beds "+occupied+"/"+beds,"Water "+Math.floor(water)+"/100","Defense "+defense,"Wall "+wallIntegrity+"%","Power "+(powered?"+"+power+"%":"off"),"Research +"+hourly+"/hr","On duty "+slots.flatMap(s=>workers(s,survivors)).length,"Building "+projectsPending.length].map(t=><span key={t} className="rounded-lg bg-zinc-800 p-3">{t}</span>)}</div>
+        <div className="grid grid-cols-2 gap-2 mb-4 text-sm">{["Beds "+occupied+"/"+beds,"Water "+Math.floor(water)+"/100","Defense "+defense,"Dispatch injury risk -"+escort+"%","Power "+(powered?"+"+power+"%":"off"),"Research +"+hourly+"/hr","On duty "+slots.flatMap(s=>workers(s,survivors)).length,"Building "+projectsPending.length].map(t=><span key={t} className="rounded-lg bg-zinc-800 p-3">{t}</span>)}</div>
         <TopBar resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} /><button className="action mt-4" onClick={()=>setPanel("Community")}>Community</button></>}
         {panel === "People" && <><div className="mb-3 grid grid-cols-2 gap-2">{available.map(s=><button key={s.id} className="action" onClick={()=>{setWalker(s.id);setPanel(null);}}>Play as {s.name}</button>)}</div><SurvivorPanel survivors={survivors} slots={slots} complete={id=>{
           setSurvivors(prev=>prev.map(p=>p.id===id?{...p,storyDone:true,loyalty:Math.min(100,(p.loyalty??50)+20)}:p));

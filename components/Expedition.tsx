@@ -100,6 +100,7 @@ export default function Expedition({quit,objective,groups,colonies,paused,minute
     if(mode==="play") {
       const down=(...codes:string[])=>Number(codes.some(key=>keys.current.has(key)));
       const before=run.elapsed, hp=run.player.hp;
+      run.havenLevel=slots.find(s=>s.id==="command")?.building?.level??1;
       run.east=slots.some(s=>s.id==="east-hall");
       if(lastMarch.current!==minutes){
         lastMarch.current=minutes;

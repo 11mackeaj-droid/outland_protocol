@@ -1,5 +1,7 @@
 "use client";
 
+import HavenPlan from "./HavenPlan";
+import {districtsByLevel} from "../lib/field";
 import {Output} from "./Output";
 import {capacity,workers} from "../lib/gameLogic";
 import { basePathInfo } from "../lib/gameData";
@@ -29,7 +31,9 @@ export default function ShelterView({ sandbox, selectedSlotId, close, slots, sur
   const availableWorkers=survivors.filter(p=>p.assignment!=="On Mission" && p.health>0);
   const availablePatients=availableWorkers.filter(p=>p.id===selectedSlot?.patientSurvivorId || (p.assignment==="Unassigned" && (p.health<100 || p.needs?.infection)));
   const baseUpgradeCost = getBaseUpgradeCost(baseLevel);
-  const canUpgradeBase = baseLevel < 5 && survivors.length >= 4 && (sandbox || canAfford(resources, baseUpgradeCost));
+  const required=Math.min(4,baseLevel+1);
+  const district=districtsByLevel.find(d=>d.level===baseLevel+1);
+  const canUpgradeBase = !!district && (sandbox || (survivors.length >= required && canAfford(resources, baseUpgradeCost)));
   const buildingUpgradeCost = selectedSlot?.building ? getBuildingUpgradeCost(selectedSlot.building) : null;
   const canUpgradeBuilding = !!selectedSlot?.building && selectedSlot.type !== "permanent" && selectedSlot.building.level < selectedSlot.building.maxLevel && !!buildingUpgradeCost && (sandbox || canAfford(resources, buildingUpgradeCost));
 
@@ -45,11 +49,25 @@ export default function ShelterView({ sandbox, selectedSlotId, close, slots, sur
               {selectedSlot.type === "permanent" && (
                 <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900 p-3">
                   <div><p className="text-xs uppercase text-zinc-500">Command Path</p><p className="font-semibold text-amber-300">{basePathInfo[basePath].label}</p><p className="text-xs text-zinc-500">{basePathInfo[basePath].bonus}</p></div>
-                  <p className="text-xs text-zinc-400">Next base upgrade cost: {sandbox?"Free":formatCost(baseUpgradeCost)}</p>
+                  <h4 className="font-bold">Haven / Level {baseLevel} of 5</h4>
+                  <HavenPlan slots={slots} level={baseLevel}/>
+                  <div className="grid gap-1">{districtsByLevel.map(d=><div key={d.level} className={d.level<=baseLevel?"text-teal-300":d===district?"text-amber-200":"text-zinc-400"}>
+                    {d.level<=baseLevel?"Open":"Lv "+d.level} / {d.name} &middot; {d.plots.length} plots
+                    {d.level<=baseLevel && <small className="block">{d.way}</small>}
+                  </div>)}</div>
+                  {district?<><div className="rounded-lg bg-amber-950/50 p-3 text-amber-100">
+                    <b>Unlock {district.name}</b><p>{district.way}</p>
+                    <p>{district.plots.filter(p=>p[3]==="interior").length} indoor / {district.plots.filter(p=>p[3]==="exterior").length} outdoor plots</p>
+                    <p>+1 bed and +30 capacity per resource</p>
+                  </div>
+                  <p>Choose a path for the new level. It replaces your current bonus.</p>
+                  <p className="text-xs text-zinc-300">Next base upgrade cost: {sandbox?"Free":formatCost(baseUpgradeCost)}</p>
                   <div className="grid gap-2">
                     {(["farmstead", "fortified", "industrial"] as BasePath[]).map((path) => <button key={path} disabled={!canUpgradeBase} onClick={() => onUpgradeBase(path)} className="rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-left disabled:opacity-40"><p className="font-bold">Upgrade to Level {baseLevel + 1}: {basePathInfo[path].label}</p><p className="text-xs text-zinc-400">{basePathInfo[path].bonus}</p></button>)}
                   </div>
-                  {survivors.length < 4 && <p className="text-xs text-red-300">Need 4 survivors to upgrade the main base.</p>}
+                  {!sandbox && survivors.length<required && <p className="text-red-300">Need {required} survivors to expand.</p>}
+                  {!sandbox && !canAfford(resources,baseUpgradeCost) && <p className="text-red-300">Gather the remaining supplies to expand.</p>}
+                  </>:<p className="text-teal-200">Maximum level reached. All four districts are open.</p>}
                 </div>
               )}
               {positions>0 && <><p className="text-xs text-zinc-400">Camp work uses no stamina. Assigning someone here ends their previous duty or treatment.</p>

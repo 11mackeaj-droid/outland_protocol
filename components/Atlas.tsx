@@ -83,7 +83,7 @@ export default function Atlas({groups,colonies,enemies,world,position=gate,searc
       <circle cx={position.x} cy={position.y} r="46" fill="#43ffff" stroke="#19263b" strokeWidth="21"/>
     </svg></div>
     <p><b className="text-cyan-300">You</b> / <b className="text-orange-300">Lodge</b> / <b className="text-amber-200">Landmarks</b> / <b className="text-green-300">Outposts</b></p>
-    {!!swarm.length && <p className="text-orange-200">Horde of {swarm.length} heading for {target?landmarks[target.id]??target.kind:"Haven"} by 22:00. Follow the red trail.</p>}
+    {!!swarm.length && <p className="text-orange-200">Horde of {swarm.length} roaming {target?"toward "+(landmarks[target.id]??target.kind):"in the wild"}. Disperses at 22:00.</p>}
     <p>Faded roofs have been searched. Triangles mark neighbors. Yellow means aid needed. Red dots mark local threats.</p>
     {site && groups?.filter(g=>g.id===site.id).map(g=><p key={g.id}>{g.name} / Trust {g.trust} / {g.deadline?"Needs "+g.request:"No request"}</p>)}
     {dest && pin ? <div>

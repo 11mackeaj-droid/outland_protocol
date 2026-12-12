@@ -89,9 +89,3 @@ export type Mission = {
   mapY?: number;
   icon?: string;
 };
-
-export type NightAttackResult = {
-  happened: boolean;
-  success: boolean;
-  message: string;
-};

@@ -3,7 +3,7 @@ import {ready,citizen,tile} from "./sprites";
 import {look} from "./look";
 import { paintWorld } from "./pixelWorld";
 import type { Slot, Survivor } from "./types";
-import { fixtures, within, gear, regions, regionIndex, districts, chest, gate, highwayCount, routes, landmarks, sites, size, trees, type Actor, type Point, type Run } from "./field";
+import { bounds, fixtures, within, gear, regions, regionIndex, districts, chest, gate, highwayCount, routes, landmarks, sites, size, trees, type Actor, type Point, type Run } from "./field";
 
 export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot[]; people:Survivor[]; hour:number; wall:number}) {
   const p=run.player, zoom=run.inBase?1:run.zoom;
@@ -36,9 +36,15 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
       const margin=Math.min(view*0.32,span*zoom*0.4);
       return Math.round(Math.max(view-span*zoom-margin,Math.min(margin,center)));
     }
-    c.translate(offset(w,run.east?340:240,p.x),offset(h,250,p.y));
+    const {left:x0,top:y0,right}=bounds(run.havenLevel,run.east);
+    c.translate(offset(w,right-x0,p.x-x0),offset(h,250-y0,p.y-y0));
     c.scale(zoom,zoom);
+    c.translate(-x0,-y0);
     paintWorld(c,camp.slots,camp.people.filter(s=>s.id!==p.id && s.id!==run.buddy?.id),camp.hour,camp.wall,Math.floor(run.elapsed*6),false,{x:p.x,y:p.y,draw:()=>figure(p,"#407ecc","#ffbf87",false,p)});
+    if(run.havenLevel>=2)label(-47,33,"ORCHARD");
+    if(run.havenLevel>=3)label(120,-57,"NORTH ROW");
+    if(run.havenLevel>=4)label(-140,33,"FOUNDRY");
+    if(run.havenLevel===5)label(-94,-57,"HIGH GARDENS");
     if(run.east) label(281,29,"EAST MEADOW");
     label(120,248,"EXIT");
     if(run.buddy && run.buddy.hp) figure(run.buddy,"#22999a","#d2956b",false,run.buddy);

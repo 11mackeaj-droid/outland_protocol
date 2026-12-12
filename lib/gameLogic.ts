@@ -1,4 +1,4 @@
-import type { BasePath, Building, BuiltBuilding, NightAttackResult, ResourceKey, ResourceMap, Slot, Survivor } from "./types";
+import type { BasePath, Building, BuiltBuilding, ResourceKey, ResourceMap, Slot, Survivor } from "./types";
 
 export function formatGameTime(minutes: number) {
   const day = Math.floor(minutes / 1440) + 1;
@@ -147,7 +147,7 @@ export function getBuildingUpgradeCost(building: BuiltBuilding): Partial<Resourc
 
 export function getBaseUpgradeCost(baseLevel: number): Partial<ResourceMap> {
   const next = baseLevel + 1;
-  return { materials: next * 45, food: next * 12, fuel: next >= 3 ? 8 : 3 };
+  return { materials: next * 28, food: next * 10, fuel: next >= 3 ? 8 : 3 };
 }
 
 export function clampResources(resources: ResourceMap, caps: ResourceMap): ResourceMap {
@@ -157,26 +157,6 @@ export function clampResources(resources: ResourceMap, caps: ResourceMap): Resou
     ammo: Math.max(0, Math.min(resources.ammo, caps.ammo)),
     fuel: Math.max(0, Math.min(resources.fuel, caps.fuel)),
     medicine: Math.max(0, Math.min(resources.medicine, caps.medicine)),
-  };
-}
-
-export function raidForecast(minutes: number, defense: number) {
-  const remaining = 1440 - ((minutes + 120) % 1440);
-  const day = formatGameTime(minutes + remaining).day;
-  // Every fourth night is a surge, followed by a quieter recovery night.
-  const power = 36 + Math.min(24, Math.floor((day - 1) / 4) * 4) + ((day - 1) % 4) * 6;
-  const wins = Math.min(35, Math.max(0, defense + 35 - power));
-  return { remaining, day, power, chance: Math.round(100 * wins / 35) };
-}
-
-export function resolveNightAttack(defense: number, attackPower: number): NightAttackResult {
-  const defenseRoll = defense + Math.floor(Math.random() * 35);
-  return {
-    happened: true,
-    success: defenseRoll >= attackPower,
-    message: defenseRoll >= attackPower
-      ? `Night attack repelled. Defense ${defenseRoll} vs attack ${attackPower}.`
-      : `Night attack breached the perimeter. Defense ${defenseRoll} vs attack ${attackPower}.`,
   };
 }
 

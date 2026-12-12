@@ -1,4 +1,4 @@
-import type { ResourceMap, Survivor } from "./types";
+import type { ResourceMap, Survivor, Slot } from "./types";
 
 export const plots: Record<string, [number, number]> = {
   "ext-1": [51, 63], "ext-3": [120, 63], "ext-2": [189, 63],
@@ -7,6 +7,25 @@ export const plots: Record<string, [number, number]> = {
   "int-1": [51, 204], "int-3": [120, 204], "int-2": [189, 204],
 };
 
+// Plot IDs never change once built. Merging also upgrades older campaigns.
+export const districtsByLevel=[
+  {level:2,name:"West Orchard",way:"West from the lodge",plots:[["orchard",-48,63,"exterior"],["pantry",-48,204,"interior"]]},
+  {level:3,name:"North Row",way:"North along the left lane",plots:[["north-barn",51,-22,"interior"],["north-bed",120,-22,"exterior"],["north-loft",189,-22,"interior"]]},
+  {level:4,name:"Foundry Lane",way:"Past the orchard to the west",plots:[["forge",-140,63,"interior"],["mill",-140,136,"exterior"],["depot",-140,204,"interior"]]},
+  {level:5,name:"High Gardens",way:"Northwest above the orchard",plots:[["terrace",-140,-22,"exterior"],["vineyard",-48,-22,"exterior"]]}
+] as const;
+for(const district of districtsByLevel)for(const [id,x,y] of district.plots)plots[id]=[x,y];
+
+export function expandHaven(saved:Slot[],level:number){
+  const result=saved.map(s=>s.id==="command" && s.building?{...s,building:{...s.building,level}}:s);
+  for(const d of districtsByLevel)if(d.level<=level)for(const [id,,,type] of d.plots){
+    if(!result.some(s=>s.id===id))result.push({id,type,label:d.name+" / "+type,building:null});
+  }
+  return result;
+}
+export function bounds(level:number,east:boolean){
+  return {left:level>=4?-184:level>=2?-92:0,top:level>=3?-84:0,right:east?340:240};
+}
 export type Point = { x: number; y: number };
 export type Site = Point & { id: number; kind: string; loot: keyof ResourceMap };
 export type Actor = Point & { id: string; hp: number; stamina: number; cooldown: number; hurt: number };
@@ -189,10 +208,29 @@ export function reinforcements() {
   }
   return extra;
 }
-export function baseBlocked(p:Point,east=false) {
-  return p.x<23 || p.x>(east?316:217) || (p.x>217 && p.x<244 && (p.y<153 || p.y>170)) || p.y<35 || p.y>236 ||
-    Object.values(plots).some(([x,y])=>Math.abs(p.x-x)<25 && p.y>=y-28 && p.y<y+6) ||
-    (p.y>108 && p.y<151 && (p.x<73 || (p.x>173 && p.x<218)));
+export function baseBlocked(p:Point,east=false,level=1) {
+  const {x,y}=p,{left,top}=bounds(level,east);
+  if(y>236 || x<left+23 || y<top+35 || x>(east?316:217))return true;
+  if(x>217 && x<244 && (y<153 || y>170))return true;
+  if(x>217 && y<35)return true;
+  if(x<23 && y<35 && level<5)return true;
+  if(x<23 && x>0 && y>=35 && (y<153 || y>170))return true;
+  if(y<35 && y>8 && x>=23 && Math.abs(x-85)>10 && Math.abs(x-155)>10)return true;
+  if(x<23 && level>=5 && y<35 && y>8 && Math.abs(x+94)>10)return true;
+  if(y>108 && y<151 && ((x>=23 && x<73) || (x>173 && x<218)))return true;
+  if(level>=2 && x<-22 && x>-74 && y>103 && y<145)return true;
+  return Object.values(plots).some(([a,b])=>Math.abs(x-a)<25 && y>=b-28 && y<b+6);
+}
+export const havenSafe=(p:Point)=>distance(p,gate)<85 || distance(p,sites[100])<70;
+function outsideHaven(e:Enemy){
+  if(!havenSafe(e))return e;
+  const angle=Math.atan2(e.y-gate.y,e.x-gate.x);
+  for(let i=0;i<32;i++){
+    const a=angle+i*0.2;
+    const pos={x:gate.x+143*Math.cos(a),y:gate.y+143*Math.sin(a)};
+    if(!blocked(pos))return {...e,...pos,last:undefined,alert:undefined};
+  }
+  return e;
 }
 function actor(s: Survivor, offset:number):Actor {
   return {id:s.id,x:gate.x+offset,y:gate.y,hp:s.health,stamina:s.stamina,cooldown:0,hurt:0};
@@ -204,13 +242,13 @@ export function newRun(leader:Survivor, companion?:Survivor) {
   enemies.push({x:1290,y:1210,hp:2,fast:false,hit:0});
   return {
     kit:{integrity:gear.map(()=>100),shield:0,cells:8,spares:8,bag:0},
-    east:false,sandbox:false,world:emptyWorld(), crouch:false, car:-1, facing:1, moving:false, flashlight:false,
+    havenLevel:1,east:false,sandbox:false,world:emptyWorld(), crouch:false, car:-1, facing:1, moving:false, flashlight:false,
     task:null as {id:number;time:number;duration:number; origin:Point}|null,
     noise:null as (Point & {until:number;radius:number})|null,
     needs:{hunger:0,thirst:0,fatigue:0,infection:0}, weather:"Clear", zoom:1,
     version:3, inBase:false, weapon:0, pin:null as Point|null,
     effects:[] as {x:number;y:number;angle:number;ttl:number;weapon:number;impact:Point|null}[],
-    player:actor(leader,0), buddy:companion?actor(companion,-15):null, enemies:enemies.concat(reinforcements()).map(e=>blocked(e)?{...e,x:localSite(e).x,y:localSite(e).y+61}:e),
+    player:actor(leader,0), buddy:companion?actor(companion,-15):null, enemies:enemies.concat(reinforcements()).map(e=>blocked(e)?{...e,x:localSite(e).x,y:localSite(e).y+61}:e).map(outsideHaven),
     bag:{food:0,materials:0,medicine:0,fuel:0,ammo:0} as ResourceMap,
     searched:[] as number[], departed:false, kills:0, elapsed:0, message:"Find gold crates. Return to the lodge.", noteUntil:4,
   };
@@ -231,6 +269,7 @@ export function resumeRun(saved:Run) {
       facing:1,moving:false,task:null,noise:null,weather:"Clear",needs:{hunger:0,thirst:0,fatigue:0,infection:0}});
   }
   migrateLayout(r);
+  r.enemies=r.enemies.map(outsideHaven);
   return r;
 }
 export function travel(r:Run,inside:boolean) {
@@ -282,8 +321,8 @@ export function step(r:Run, input:Controls, dt:number) {
     if(!r.moving) p.stamina=Math.min(100,p.stamina+dt*4);
     const walk=(a:Actor,x:number,y:number,pace:number)=>{
       const scale=pace*dt/Math.max(1,Math.hypot(x,y));
-      if(!baseBlocked({x:a.x+x*scale,y:a.y},r.east)) a.x+=x*scale;
-      if(!baseBlocked({x:a.x,y:a.y+y*scale},r.east)) a.y+=y*scale;
+      if(!baseBlocked({x:a.x+x*scale,y:a.y},r.east,r.havenLevel)) a.x+=x*scale;
+      if(!baseBlocked({x:a.x,y:a.y+y*scale},r.east,r.havenLevel)) a.y+=y*scale;
     };
     walk(p,input.x,input.y,sprint?78:46);
     if(b && b.hp>0 && distance(p,b)>14) {
@@ -352,6 +391,7 @@ export function step(r:Run, input:Controls, dt:number) {
     e.hit=Math.max(0,e.hit-dt);
     if(e.hit) continue;
     const a=b && b.hp>0 && distance(e,b)<distance(e,p)?b:p;
+    if(havenSafe(a))continue;
     const d=distance(e,a);
     const sees=d<(r.crouch?43:sprint?130:96)*(r.weather==="Fog"?0.7:1) && clearPath(e,a,r);
     if(sees) { e.last={x:a.x,y:a.y}; e.alert=r.elapsed+4; }
@@ -397,7 +437,7 @@ export type WorldSave=Pick<Run,"world"|"enemies"|"searched">;
 export function restoreWorld(r:Run, previous?:WorldSave) {
   if(!previous) return;
   const copy=structuredClone(previous);
-  r.enemies=copy.enemies; r.searched=copy.searched; r.world=copy.world;
+  r.enemies=copy.enemies.map(outsideHaven); r.searched=copy.searched; r.world=copy.world;
   migrateLayout(r);
   for(const e of r.enemies){delete e.last; delete e.alert;}
 }
@@ -613,9 +653,11 @@ export function march(enemies:Enemy[],minutes:number,posts:number[],player?:Poin
   const day=Math.floor(minutes/1440),clock=minutes%1440;
   if(day<1 || clock<480 || clock>=1320) return enemies.filter(e=>!e.swarm);
   const group=enemies.filter(e=>e.swarm?.day===day);
-  const target=group[0]?.swarm?.target??(day%2===0 && posts.length?posts[(day/2-1)%posts.length]:-1);
-  const dest=sites[target]??home;
-  const angle=Math.atan2(home.y-dest.y,home.x-dest.x)+(target<0?day*2.4:0);
+  const wild=sites.filter(s=>distance(s,home)>800 && !posts.includes(s.id));
+  if(!wild.length)return enemies.filter(e=>!e.swarm);
+  const dest=wild.find(s=>s.id===group[0]?.swarm?.target)??wild[(day*17)%wild.length];
+  const target=dest.id;
+  const angle=Math.atan2(home.y-dest.y,home.x-dest.x);
   const radius=72+(1320-clock)*0.55;
   const members=group.length?group:Array.from({length:Math.min(10,4+day)},(_,index):Enemy=>({
     x:0,y:0,hit:0,hp:2,fast:index%4===3,swarm:{day,target,index}
@@ -627,7 +669,7 @@ export function march(enemies:Enemy[],minutes:number,posts:number[],player?:Poin
       const a=angle+(n%2?-1:1)*n*0.065;
       const along=radius+Math.floor(i/3)*14, across=(i%3-1)*16;
       const pos={x:dest.x+along*Math.cos(a)-across*Math.sin(a),y:dest.y+along*Math.sin(a)+across*Math.cos(a)};
-      if(!blocked(pos) && (!player || distance(pos,player)>110)) return {...e,...pos};
+      if(!blocked(pos) && !havenSafe(pos) && (!player || distance(pos,player)>110)) return {...e,...pos};
     }
     return group.length?e:{...e,x:dest.x,y:dest.y+60};
   });
