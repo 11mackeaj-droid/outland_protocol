@@ -1,0 +1,196 @@
+import type { Slot, Survivor } from "./types";
+
+export const plots: Record<string, [number, number]> = {
+  "ext-1": [51, 63], "ext-3": [120, 63], "ext-2": [189, 63],
+  command: [120, 136],
+  "int-1": [51, 204], "int-3": [120, 204], "int-2": [189, 204],
+};
+
+const ink = "#30263a", timber = "#8d503b", sand = "#efbd79", gold = "#ffe797";
+const roofs: Record<string, string> = {
+  "Command Center": "#c04d35", Workshop: "#a06038", Infirmary: "#df6a62",
+  "Sleeping Quarters": "#6e64a0", "Radio Room": "#417994", Greenhouse: "#4ba69c",
+  Generator: "#c98331", "Recycling Plant": "#55885c", Storage: "#866054",
+};
+
+export function paintWorld(ctx: CanvasRenderingContext2D, slots: Slot[], people: Survivor[],
+  hour: number, wall: number, frame: number, regional = false) {
+  let seed = 8723;
+  const rand = (max: number) => {
+    seed = seed * 16807 % 2147483647;
+    return Math.floor(seed / 2147483647 * max);
+  };
+  function box(x: number, y: number, w: number, h: number, color: string) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.round(x), Math.round(y), w, h);
+  }
+  function block(x: number, y: number, w: number, h: number, color: string) {
+    box(x,y,w,h,ink);
+    box(x+1,y+1,w-2,h-2,color);
+  }
+  function tree(x: number, y: number) {
+    box(x-8,y-2,17,4,"#43613e");
+    block(x-2,y-10,5,11,timber);
+    for (let t=0;t<3;t++) {
+      const r = 10-t*2;
+      for (let i=0;i<r;i+=2) {
+        const top = y-6-t*6-i;
+        box(x-r+i,top,2*(r-i)+1,3,"#183d39");
+        box(x-r+i+1,top,2*(r-i)-1,2,["#236048","#338153","#509b50"][t]);
+        box(x-r+i+1,top,Math.min(4,r-i),1,t===2?"#afd45e":"#74af4a");
+      }
+    }
+    box(x-1,y-25,3,3,"#779f43");
+  }
+  function path(x:number,y:number,w:number,h:number) {
+    box(x-2,y-2,w+4,h+4,"#b29954");
+    box(x,y,w,h,"#e2b76a");
+    for (let i=0;i<w*h/28;i++) box(x+rand(w),y+rand(h),2,1,i%2?sand:"#c89456");
+  }
+  function flame(x:number,y:number) {
+    const rise = frame%3;
+    box(x-6,y,13,3,ink);
+    box(x-5,y-1,11,2,timber);
+    box(x-4,y-6,9,6,"#e75224");
+    box(x-2,y-9-rise,5,9+rise,"#ff9d29");
+    box(x,y-6,2,6,gold);
+    box(x+rise,y-15+rise,1,2,gold);
+  }
+  function person(x:number,y:number,i:number,infected=false) {
+    const skin = infected ? "#a3bc70" : ["#edb278","#ad6542","#bf7852","#ffd29c"][i%4];
+    const coat = infected ? "#81344a" : ["#3e88be","#fff0bd","#d4512c","#659444"][i%4];
+    const step = (frame+i)%4 < 2 ? 1 : 0;
+    box(x-5,y-1,11,2,"#36403485");
+    box(x-3,y-4,3,4+step,ink);
+    box(x+1,y-4,3,5-step,ink);
+    block(x-4,y-9,9,7,coat);
+    block(x-5,y-15+step,11,8,skin);
+    box(x-4,y-16+step,9,3,ink);
+    box(x-3,y-16+step,7,2,infected?"#61714d":["#845034","#42283b","#446552","#c56333"][i%4]);
+    for (const dx of [-2,2]) box(x+dx,y-11+step,1,2,infected?"#ff4154":ink);
+  }
+  function facility(x:number,y:number,slot:Slot) {
+    const name = slot.building?.name;
+    box(x-23,y-3,48,6,"#31463577");
+    if (!name) {
+      const inside = slot.type==="interior";
+      block(x-21,y-23,43,25,inside?"#915739":"#ad8248");
+      for(let i=0;i<5;i++) box(x-20,y-22+i*4,41,3,inside?"#d49354":"#c59d58");
+      for(const dx of [-22,18]) for(const dy of [-27,-5]) block(x+dx,y+dy,5,8,sand);
+      if(inside) {
+        for(const dx of [-21,18]) block(x+dx,y-33,4,18,timber);
+        block(x-23,y-34,46,5,sand);
+      }
+      block(x-2,y-15,5,15,timber);
+      block(x-9,y-22,19,15,gold);
+      box(x-5,y-15,11,2,ink);
+      box(x-1,y-19,3,10,ink);
+      return;
+    }
+    if(name==="Garden") {
+      block(x-22,y-28,45,30,"#8f503b");
+      for(let row=0;row<3;row++) for(let j=0;j<5;j++) {
+        const a=x-17+j*8,b=y-24+row*9;
+        box(a-2,b+2,7,2,"#542f2c"); box(a,b,4,3,"#ff9a32");
+        box(a-2,b-3,4,4,"#3b773d"); box(a+2,b-4,3,5,"#b3dc40");
+      }
+      return;
+    }
+    if(name==="Water Collector" || name==="Training Yard") {
+      for(const dx of [-15,0,15]) {
+        block(x+dx-2,y-19,4,20,timber);
+        block(x+dx-7,y-24,15,16,name==="Training Yard"?"#da5339":"#659dc3");
+        block(x+dx-5,y-21,11,8,name==="Training Yard"?gold:"#9ffff1");
+        if(name==="Training Yard") box(x+dx-2,y-19,5,4,"#dc4831");
+      }
+      return;
+    }
+    const tower=name==="Watchtower", h=tower?31:21, w=tower?14:21;
+    const color=roofs[name]??"#576989";
+    block(x-w,y-h,w*2+1,h+1,timber);
+    for(let j=0;j<h-2;j+=4) box(x-w+2,y-h+j+1,w*2-3,3,"#d89454");
+    block(x-5,y-14,11,15,"#603b36");
+    box(x+2,y-7,2,2,gold);
+    for(const dx of [-w+3,w-10]) {
+      block(x+dx,y-h+5,8,9,hour>=18||hour<6?gold:"#a1e4da");
+      box(x+dx+3,y-h+5,1,8,timber);
+    }
+    block(x+7,y-h-17,6,16,"#8a5948");
+    box(x-w-3,y-h+2,2*w+7,2,ink);
+    for(let j=0;j<7;j++) {
+      const r=w+3-j*2;
+      box(x-r,y-h-j*2,2*r+1,2,ink);
+      box(x-r+1,y-h-j*2,2*r-1,2,color);
+      box(x-r+1,y-h-j*2,2*r-1,1,j%2===0 ? "#552e3555" : color);
+      box(x-r+2,y-h-j*2,3,1,sand);
+    }
+    box(x-w+13,y-h-13,2*w-25,2,sand);
+    if(name==="Command Center" || name==="Radio Room") {
+      box(x-6,y-h-28,2,17,ink);
+      box(x-4,y-h-27,11,6,name==="Radio Room"?"#60e1ef":"#ffcf45");
+      box(x+7,y-h-26+frame%2,3,5,"#ef8931");
+    }
+    if(name==="Greenhouse" || name==="Generator") {
+      for(let i=0;i<4;i++) block(x-13+7*i,y-h-8,6,9,name==="Greenhouse"?"#b1eeee":"#6f94af");
+    }
+    if(name==="Workshop" || name==="Recycling Plant") {
+      block(x+8,y-h-23,7,18,"#716071");
+      box(x+9,y-h-25-frame%3,5,3,"#efe8d5");
+    }
+    if(name==="Infirmary") {
+      box(x-5,y-26,11,3,"white");box(x-1,y-30,3,11,"white");
+    }
+    for(let i=1;i<(slot.building?.level??1);i++) box(x-w+2+i*4,y-h+1,3,2,gold);
+  }
+
+  box(0,0,240,250,"#8cb94e");
+  for(let i=0;i<1450;i++) {
+    const x=rand(240),y=rand(250);
+    box(x,y,rand(5)+1,1,i%2?"#679846":"#accf58");
+    if(i%17===0) {
+      box(x,y,1,3,"#437440");
+      box(x-1,y-1,3,2,i%3?gold:"#fff8d5");
+    }
+  }
+  if(regional) {
+    for(let i=0;i<75;i++) tree(rand(240),rand(268));
+    for(let i=0;i<125;i++) {
+      const x=22+Math.round(Math.sin(i/12)*13);
+      box(x-2,i*2,22,2,sand); box(x,i*2,18,2,"#459aaa");box(x+rand(14),i*2,4,1,"#92dad1");
+    }
+    path(45,121,195,8); path(116,0,8,250);
+    path(68,75,8,100);path(70,171,105,8);path(171,90,8,88);
+    return;
+  }
+  for(let x=-4;x<256;x+=13) tree(x,19+rand(8));
+  for(let y=31;y<260;y+=14) { tree(3,y);tree(237,y); }
+  path(79,47,12,182);path(149,47,12,182);
+  for(const y of [82,154,222]) path(41,y,158,10);
+  path(114,124,12,126);
+  for(let x=16;x<228;x+=8) {
+    for(const y of [25,239]) {
+      if(y===239 && x>=104 && x<136) continue;
+      if(wall<60 && x%40===0) continue;
+      block(x,y-7,8,12,timber);box(x+1,y-6,6,3,sand);
+    }
+  }
+  for(const x of [14,222]) for(let y=25;y<241;y+=8) block(x,y,5,9,timber);
+  for(const x of [42,60,185,201]) tree(x,128+rand(6));
+  for(let j=0;j<4;j++) tree(28+j*14,156-rand(9));
+  flame(190,144);
+  if(wall<=50) flame(75,29);
+  for(const slot of slots) facility(...plots[slot.id],slot);
+  if(hour>=20 || hour<5) box(0,0,240,250,"#19185377");
+  else if(hour>=17 || hour<7) box(0,0,240,250,"#d852322e");
+  const patrol = [85,155,85,155];
+  people.forEach((p,i)=>{
+    if(p.assignment==="On Mission") return;
+    const room=slots.find(s=>s.assignedSurvivorId===p.id || s.patientSurvivorId===p.id);
+    const phase = Math.abs((frame*2+i*16)%64-32);
+    if(room) {
+      const [x,y]=plots[room.id];
+      person(x+Math.round(phase/2)-8,y+26,i);
+    } else person(patrol[i%4],(i<2?92:160)+phase,i);
+  });
+  for(let i=0;i<(hour>=21||hour<5?5:2);i++) person(32+i*39+Math.abs(frame%36-18),17,i,true);
+}

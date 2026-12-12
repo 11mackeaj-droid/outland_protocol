@@ -31,28 +31,68 @@ select {
   touch-action: manipulation;
 }
 
-.room-light { box-shadow: 0 0 16px 4px #f6b95160; }
-.wall-fire {
-  width: 17px;
-  height: 26px;
-  border-radius: 90% 0 65% 50%;
-  background: linear-gradient(45deg, #fffabe, #ff9e28 55%, #ef461e);
-  box-shadow: 0 0 24px #fd5e16;
-  transform-origin: bottom;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .outpost[data-paused="false"] .wall-fire { animation: flicker 340ms ease-in-out infinite alternate; }
-  .outpost[data-paused="false"] .room-light { animation: glow 2.6s ease-in-out infinite alternate; }
-  .outpost[data-paused="false"] .stride { animation: walk 360ms infinite alternate; transform-origin: center; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .outpost * { transition: none !important; }
-}
-@keyframes flicker { from { transform: skew(-12deg) scaleY(.7); } to { transform: skew(9deg) scaleY(1.25); } }
-@keyframes glow { from { opacity: .55; } to { opacity: 1; } }
-@keyframes walk { from { transform: rotate(-12deg); } to { transform: rotate(12deg); } }
-
 .action { width:100%; padding: .85rem; background:#202a2d; color:#ffdc96; border-radius:.75rem; font-size:.9rem; font-weight:600 }
 .action:disabled { opacity:.5 }
 button:enabled, summary { cursor:pointer }
 button:focus-visible, summary:focus-visible { outline:2px solid #ffcf77; outline-offset:2px }
+
+.game-shell {
+  background: repeating-linear-gradient(0deg,#1c2830 0 3px,#1b262d 3px 6px);
+  color: #fff1ca;
+  font-family: "Cascadia Mono", "Courier New", monospace;
+}
+.game-shell nav, .game-shell header { background: #192229; }
+.game-shell nav { border-top: 3px solid #aa7344; }
+.game-shell button, .game-shell select { border-radius: 3px; }
+.game-shell header h1 { color: #ffce72; }
+.game-shell header button[aria-pressed="true"] { background: #ffd77a; box-shadow: inset 0 -3px #c48448; }
+.game-shell button[aria-label="View supply totals and production"], .raid-bar {
+  border: 2px solid #2b1b22;
+  box-shadow: inset 0 0 0 2px #b87642, 0 2px #100f18;
+  background: #553931;
+}
+.game-shell button[aria-label="View supply totals and production"] span { color: #ffe1a8; }
+.raid-bar {
+  display:flex;
+  width:100%;
+  justify-content:space-between;
+  align-items:center;
+  padding: 9px 12px;
+  font-size:clamp(10px,2.85vw,14px);
+  background:#ffdf9b;
+  color:#392432;
+  font-weight:700;
+}
+.village {
+  position:relative;
+  margin-inline:auto;
+  width:min(100%, max(310px, calc((100dvh - 262px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * .96)));
+  aspect-ratio: 240/250;
+  box-shadow:0 0 0 2px #251c26, 0 4px 0 #10141b;
+  container-type:inline-size;
+}
+.plot {
+  position:absolute;
+  width:26%;
+  height:21%;
+  transform:translate(-50%,-80%);
+  display:flex;
+  align-items:flex-end;
+  justify-content:center;
+}
+.plot span, .gate {
+  background:#33212df2;
+  color:#fff4d3;
+  padding:2px 4px;
+  overflow-wrap:anywhere;
+  font-size:clamp(10px,2.9cqw,14px);
+  font-weight:bold;
+  line-height:1;
+  box-shadow:0 2px #170f1c;
+}
+.plot:hover span, .plot:focus-visible span, .gate:hover { color:#2b1927; background:#ffde78; }
+.gate { position:absolute; bottom:1%; left:50%; transform:translateX(-50%); padding:4px 8px; }
+.gate::before { content:""; position:absolute; inset:-12px; }
+.game-shell .action { background:#54382e; border:2px solid #bc7d46; }
+.game-shell .shadow-2xl.bg-zinc-950 { background:#222631; border:3px solid #c2884e; border-radius:4px; }
+.game-shell .text-zinc-500 {color:#b4b4b8;}

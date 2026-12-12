@@ -15,7 +15,7 @@ import SideDrawer from "../components/SideDrawer";
 import SurvivorPanel from "../components/SurvivorPanel";
 import TopBar from "../components/TopBar";
 import { initialSlots, initialSurvivors, scavengeLocations, startingResources } from "../lib/gameData";
-import { calculateDefense, calculateRoomProduction, canAfford, canAffordBuilding, clampResources, formatGameTime, getBaseUpgradeCost, getBuildingUpgradeCost, getStorageCaps, getThreat, payBuildingCost, payCost, raidForecast, resolveNightAttack } from "../lib/gameLogic";
+import { calculateDefense, calculateRoomProduction, canAfford, canAffordBuilding, clampResources, formatGameTime, getBaseUpgradeCost, getBuildingUpgradeCost, getStorageCaps, payBuildingCost, payCost, raidForecast, resolveNightAttack } from "../lib/gameLogic";
 import type { Assignment, BasePath, Building, MapMission, Mission, ResourceKey, ResourceMap, ScavengeLocation, Slot } from "../lib/types";
 
 function generateMapMissions(currentMinute: number): MapMission[] {
@@ -113,7 +113,7 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   }
 
   const { day, hour, time } = formatGameTime(minutes);
-  const threat = getThreat(hour);
+
   const storageCaps = useMemo(() => getStorageCaps(slots, baseLevel), [slots, baseLevel]);
   const roomProduction = useMemo(() => calculateRoomProduction(slots, survivors, basePath), [slots, survivors, basePath]);
   const defense = (unlocked.includes("steel") ? 6 : 0) + (barricade ? 12 : 0) + useMemo(() => calculateDefense(survivors, slots, basePath, baseLevel, wallIntegrity), [survivors, slots, basePath, baseLevel, wallIntegrity]);
@@ -328,8 +328,8 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   }
 
   return (
-    <main className="flex h-dvh flex-col bg-[#090f12] text-zinc-100">
-      <header className="mx-auto flex w-full max-w-3xl items-center justify-between px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.6rem)]">
+    <main className="game-shell flex h-dvh flex-col bg-[#202932] text-zinc-100">
+      <header className="mx-auto flex w-full max-w-2xl items-center justify-between px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.6rem)]">
         <div>
           <h1 className="text-[10px] font-bold uppercase tracking-[.2em] text-amber-200">Outland Protocol</h1>
           <p className="font-bold tabular-nums">Day {day} &middot; {time}</p>
@@ -343,10 +343,10 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
       {saveError && <p className="text-center text-xs text-red-300">Autosave unavailable</p>}
       {activeTab === "shelter" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-3xl space-y-3 px-3 pb-4">
+          <div className="mx-auto max-w-2xl space-y-2 px-2 pb-2">
             <TopBar compact={() => setPanel("Supplies")} resources={resources} resourceRates={resourceRates} storageCaps={storageCaps} />
             <Perimeter minutes={minutes} defense={defense} wall={wallIntegrity} open={() => setPanel("Defense")} />
-            <ShelterView speed={speed} slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} threat={threat} wallIntegrity={wallIntegrity} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase} />
+            <ShelterView speed={speed} slots={slots} survivors={survivors} resources={resources} baseLevel={baseLevel} basePath={basePath} hour={hour} openDefense={() => setPanel("Defense")} wallIntegrity={wallIntegrity} onSelectSlot={setSelectedSlot} onAssignSurvivor={assignSurvivorToSlot} onAssignPatient={assignPatientToInfirmary} onUpgradeBuilding={upgradeBuilding} onUpgradeBase={upgradeBase} />
           </div>
         </div>
       ) : <div className="relative min-h-0 flex-1"><MapView survivors={survivors} missions={missions} availableMissions={availableMissions} currentMinute={minutes} onStartMission={startMission} /></div>}

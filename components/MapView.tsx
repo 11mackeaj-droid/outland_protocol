@@ -1,5 +1,6 @@
 "use client";
 
+import PixelWorld from "./PixelWorld";
 import { useState } from "react";
 import type { MapMission, Mission, ScavengeLocation, Survivor } from "../lib/types";
 
@@ -44,12 +45,11 @@ export default function MapView({ survivors, missions, availableMissions, curren
   return (
     <section className="relative h-full overflow-hidden bg-[#06080b] text-zinc-100">
       <div className="h-full overflow-hidden">
-        <div className="relative mx-auto h-full max-w-3xl bg-[radial-gradient(ellipse,#243731,#0b1215_75%)]">
+        <div className="relative mx-auto h-full max-w-[min(100%,85dvh)] bg-[radial-gradient(ellipse,#243731,#0b1215_75%)]">
+          <PixelWorld regional />
           <svg preserveAspectRatio="none" viewBox="0 0 100 100" className="absolute inset-0 h-full w-full opacity-80">
             <rect width="100" height="100" fill="transparent" />
-            <path d="M8 50 C23 43, 35 44, 50 50 C65 56, 76 57, 92 50" fill="none" stroke="rgba(120,113,108,0.7)" strokeWidth="1.7" strokeDasharray="1 1" />
-            <path d="M50 5 C48 22, 50 37, 50 50 C50 63, 52 78, 50 96" fill="none" stroke="rgba(120,113,108,0.55)" strokeWidth="1.5" strokeDasharray="1 1" />
-            {missions.map((mission) => mission.mapX && mission.mapY ? <line key={mission.id} x1="50" y1="50" x2={mission.mapX} y2={mission.mapY} stroke="rgb(251 191 36)" strokeWidth="0.8" strokeDasharray="2 1" /> : null)}
+            {missions.map((mission) => mission.mapX && mission.mapY ? <line key={mission.id} x1="50" y1="50" x2={mission.mapX} y2={mission.mapY} stroke="#442632" strokeWidth="0.8" strokeDasharray="2 1" /> : null)}
           </svg>
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-300/60 bg-amber-950 px-3 py-2 text-xs font-bold text-amber-200">Base</div>
           {missions.map((mission) => {
@@ -60,11 +60,11 @@ export default function MapView({ survivors, missions, availableMissions, curren
           {availableMissions.map((mission) => {
             const active = missions.some((m) => m.locationName === mission.name);
             const selected = selectedMission?.id === mission.id;
-            return <button aria-label={mission.name + " - " + mission.risk + " risk"} key={mission.id} onClick={() => setSelectedMission(mission)} className={`absolute z-40 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl border text-2xl shadow-xl transition ${selected ? "ring-4 ring-amber-300" : ""} ${riskClasses(mission.risk)}`} style={{ left: `${mission.mapX}%`, top: `${mission.mapY}%` }}>{mission.icon}{active && <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-[10px] font-bold text-black">!</span>}</button>;
+            return <button aria-label={mission.name + " - " + mission.risk + " risk"} key={mission.id} onClick={() => setSelectedMission(mission)} className={`absolute z-40 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-sm border-2 text-2xl shadow-xl transition ${selected ? "ring-4 ring-amber-300" : ""} ${riskClasses(mission.risk)}`} style={{ left: `${mission.mapX}%`, top: `${mission.mapY}%` }}>{mission.icon}{active && <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-[10px] font-bold text-black">!</span>}</button>;
           })}
         </div>
       </div>
-      <p className="absolute inset-x-0 bottom-3 text-center text-xs text-zinc-300">Choose a site &middot; {missions.length} away</p>
+      <p className="absolute inset-x-0 bottom-3 mx-auto w-fit bg-black/80 px-3 py-2 text-center text-xs text-amber-100">Choose a site &middot; {missions.length} away</p>
       {selectedMission && (
         <div className="fixed inset-0 z-[130] flex items-end justify-center bg-black/70 p-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] sm:items-center sm:p-4">
           <div className="max-h-[80dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl">
