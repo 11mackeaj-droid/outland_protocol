@@ -42,7 +42,7 @@ export default function CampWalk({leader,people,slots,wall,hour,frozen,open,sele
     const p=r.player;
     const next=atBaseGate(r)?"gate":slots.find(slot=>{
       const [x,y]=plots[slot.id];
-      return Math.abs(p.x-x)<31 && p.y>=y-28 && p.y<=y+24;
+      return Math.abs(p.x-x)<31 && p.y>=y-33 && p.y<=y+24;
     })?.id??"";
     if(near!==next) setNear(next);
     drawField(ctx,r,{slots,people,hour,wall});

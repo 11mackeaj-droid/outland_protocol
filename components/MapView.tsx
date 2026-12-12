@@ -40,7 +40,7 @@ function travelPosition(mission: Mission, currentMinute: number) {
 export default function MapView({ survivors, missions, availableMissions, currentMinute, onStartMission }: Props) {
   const [selectedMission, setSelectedMission] = useState<MapMission | null>(null);
 
-  const availableSurvivors = survivors.filter((survivor) => survivor.assignment !== "On Mission" && survivor.health > 25 && survivor.stamina > 20);
+  const availableSurvivors = survivors.filter((survivor) => survivor.assignment !== "On Mission" && survivor.assignment !== "Resting" && survivor.health > 25 && survivor.stamina > 20);
 
   return (
     <section className="relative h-full overflow-hidden bg-[#06080b] text-zinc-100">

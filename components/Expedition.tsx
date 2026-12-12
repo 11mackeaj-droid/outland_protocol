@@ -10,7 +10,7 @@ import { drawField } from "../lib/fieldArt";
 import type { Slot, Survivor } from "../lib/types";
 
 export function Departure({ people, start, sandbox }: {people:Survivor[]; sandbox:boolean; start:(p:Survivor,b?:Survivor)=>void}) {
-  const eligible=people.filter(s=>s.assignment!=="On Mission" && s.health>25 && s.stamina>=20);
+  const eligible=people.filter(s=>s.assignment!=="On Mission" && s.assignment!=="Resting" && s.health>25 && s.stamina>=20);
   const [id,choose]=useState("");
   const [friend,follow]=useState("");
   const leader=eligible.find(s=>s.id===id) ?? eligible[0];

@@ -63,3 +63,7 @@ export function readCampaign(key: string): Campaign | null {
   }
   return data;
 }
+
+export function saveKeys(mode:PlayMode){
+  return [modeKey(autoKey,mode),modeKey(checkpointKey,mode),...(mode==="Campaign"?[legacyKey]:[])];
+}

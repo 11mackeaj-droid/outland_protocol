@@ -53,7 +53,7 @@ const story=[
   ["Homecoming","At dawn two silhouettes appear at the gate. June hands you the battered receiver. 'Your light was the first one we saw in a year.'","Story complete. June has joined Haven. Keep exploring."],
 ];
 
-function Title({play}:{play:(mode:PlayMode)=>void}) {
+function Title({play}:{play:(mode:PlayMode,restart?:boolean)=>void}) {
   const [days,setDays]=useState<Partial<Record<PlayMode,number>>>({});
   useEffect(()=>{
     const timer=setTimeout(()=>{
@@ -65,14 +65,15 @@ function Title({play}:{play:(mode:PlayMode)=>void}) {
     },0);
     return ()=>clearTimeout(timer);
   },[]);
-  return <TitleScreen play={play} days={days}/>;
+  return <TitleScreen restart={mode=>play(mode,true)} play={play} days={days}/>;
 }
 
 export default function Home() {
   const [founder,choose]=useState(initialSurvivors[0]);
   const [picked,pick]=useState(false);
   const [session,setSession]=useState<{save:Campaign|null;blocked:boolean;id:number;mode:PlayMode}|null>(null);
-  function play(mode:PlayMode) {
+  function play(mode:PlayMode,restart=false) {
+    if(restart){pick(false);setSession({mode,save:null,blocked:false,id:0});return;}
     let save:Campaign|null=null, blocked=false;
     try {
       save=readCampaign(modeKey(autoKey,mode));
@@ -386,12 +387,17 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
     setMinutes(nextMinutes);
   });
 
+  const available=survivors.filter(s=>s.assignment!=="On Mission");
+  const leader=available.find(s=>s.id===walker)??available.find(s=>s.assignment!=="Resting")??available[0];
+  const restingLeader=!run && leader?.assignment==="Resting";
+  const [waiting,wait]=useState(false);
+  const choosing=restingLeader && !waiting;
   const exploring=!!run;
   useEffect(() => {
-    if ((!exploring && (panel || room || selectedSlot)) || !speed || fieldPaused || !survivors.length) return;
+    if (choosing || (!exploring && (panel || room || selectedSlot)) || !speed || fieldPaused || !survivors.length) return;
     const interval = setInterval(() => tick(Math.random), 1500 / speed);
     return () => clearInterval(interval);
-  }, [speed, fieldPaused, survivors.length, panel, room, selectedSlot, exploring]);
+  }, [speed, fieldPaused, survivors.length, panel, room, selectedSlot, exploring, choosing]);
 
   function buildInSlot(building: Building) {
     if(sandbox && selectedSlot && building.type===selectedSlot.type){
@@ -444,6 +450,7 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
     if(old) setSurvivors(prev=>prev.map(p=>p.id===old?{...p,assignment:"Unassigned"}:p));
     if (survivorId && slot?.building) {
       const assignment = assignmentForBuilding(slot.building.name);
+      if(assignment==="Resting" && survivorId===leader?.id){setRoom(null);wait(false);}
       setSurvivors((prev) => prev.map((person) => person.id === survivorId ? { ...person, assignment } : person));
       const survivor = survivors.find((person) => person.id === survivorId);
       if (survivor) addEvent(`${time} — ${survivor.name} assigned to ${slot.building.name}.`, "info");
@@ -542,12 +549,11 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
   const occupied=survivors.length+Number(!!family);
   const beds=4+slots.reduce((n,s)=>n+(s.building?.name==="Sleeping Quarters"?s.building.level*2:0),0);
   const hasFarm=slots.some(s=>s.building?.name==="Garden" || s.building?.name==="Greenhouse");
-  const available=survivors.filter(s=>s.assignment!=="On Mission");
-  const leader=available.find(s=>s.id===walker)??available[0];
+
   const goods=lockers[leader?.id]??{food:0,medicine:0,materials:0,fuel:0,ammo:0};
   const radio=slots.some(s=>s.building?.name==="Radio Room");
   const relay=!radio && slots.filter(s=>s.type==="interior").every(s=>s.building);
-  const frozen=!!(room || selectedSlot || panel);
+  const frozen=!!(restingLeader || room || selectedSlot || panel);
   if(run) return <Expedition objective={mode==="Story"?story[chapter][2]:undefined} quit={quit} groups={groups} colonies={colonies} paused={setFieldPaused} minutes={minutes} slots={slots} wall={wallIntegrity} hour={hour} initial={run} people={survivors} save={setRun} finish={returnHome} />;
   return (
     <main className="game-shell h-dvh bg-[#172128] text-zinc-100">
@@ -559,6 +565,21 @@ function Game({founder,save,blocked,mode,leave,restore}:{founder:Survivor;save:C
           else setSelectedSlot(slot);
         }}/>:
         <div className="grid h-full place-content-center">{survivors.length?"Waiting for your crew":"Community lost"}<button className="action" onClick={()=>setPanel("Menu")}>Menu</button></div>}
+      {restingLeader && <div role="dialog" aria-modal="true" aria-label="Change survivor" className="fixed inset-0 z-[160] grid place-items-center bg-black/80 p-4">
+        <section className="max-h-[90dvh] w-full max-w-md overflow-auto rounded-xl border border-amber-800 bg-zinc-950 p-4 space-y-3">
+          <h2 className="text-xl text-amber-200">{leader.name} is resting</h2>
+          <p>Switch to another survivor or wait here. {waiting?"Time is passing.":"Time is paused."}</p>
+          {survivors.map(s=><button key={s.id} className="action block w-full text-left" disabled={s.assignment==="Resting" || s.assignment==="On Mission" || s.health<=0} onClick={()=>{wait(false);setWalker(s.id);setPanel(null);setRoom(null)}}>
+            <Portrait person={s}/> {s.name} / {s.assignment} / {Math.floor(s.health)} HP / {Math.floor(s.stamina)} STA
+          </button>)}
+          <button className="action" onClick={()=>{setSpeed(1);setPanel(null);setRoom(null);wait(!waiting)}}>{waiting?"Pause":"Wait while resting"}</button>
+          <button className="action" onClick={()=>{
+            const bed=slots.find(s=>s.assignedSurvivorId===leader.id || s.assistantId===leader.id);
+            if(bed) assignSurvivorToSlot(bed.id,null,bed.assistantId===leader.id);
+            else setSurvivors(prev=>prev.map(s=>s.id===leader.id?{...s,assignment:"Unassigned"}:s));
+            wait(false);
+          }}>Wake {leader.name}</button>
+        </section></div>}
       <div className="camp-top">
         <button className="vitals" aria-label="Survivor and base status" onClick={()=>setPanel("Supplies")}><b>{leader && <Portrait person={leader}/>} {leader?.name} / {Math.floor(leader?.health??0)} HP</b>
           <span>STA {Math.floor(leader?.stamina??0)} <progress aria-label="Stamina" max="100" value={leader?.stamina??0}/></span>

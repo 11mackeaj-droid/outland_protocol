@@ -1,3 +1,5 @@
+import {scenery} from "./scenery";
+import {ready,citizen,tile} from "./sprites";
 import {look} from "./look";
 import { paintWorld } from "./pixelWorld";
 import type { Slot, Survivor } from "./types";
@@ -24,6 +26,8 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     c.fillText(text,x,y);
   }
   c.save();
+  c.imageSmoothingEnabled=false;
+  const library=ready();
   if(run.inBase) {
     box(0,0,w,h,"#173e32");
     const zoom=Math.max(1.25,Math.min(2.25,Math.max(w/320,h/330)));
@@ -34,11 +38,10 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     }
     c.translate(offset(w,run.east?340:240,p.x),offset(h,250,p.y));
     c.scale(zoom,zoom);
-    paintWorld(c,camp.slots,camp.people.filter(s=>s.id!==p.id && s.id!==run.buddy?.id),camp.hour,camp.wall,Math.floor(run.elapsed*6));
+    paintWorld(c,camp.slots,camp.people.filter(s=>s.id!==p.id && s.id!==run.buddy?.id),camp.hour,camp.wall,Math.floor(run.elapsed*6),false,{x:p.x,y:p.y,draw:()=>figure(p,"#407ecc","#ffbf87",false,p)});
     if(run.east) label(281,29,"EAST MEADOW");
     label(120,248,"EXIT");
     if(run.buddy && run.buddy.hp) figure(run.buddy,"#22999a","#d2956b",false,run.buddy);
-    figure(p,"#407ecc","#ffbf87",false,p);
     c.restore();
     return;
   }
@@ -50,6 +53,11 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     c.moveTo(points[0].x,points[0].y);
     for(let i=1;i<points.length;i++) c.lineTo(points[i].x,points[i].y);
   }
+  if(library){
+    for(let x=Math.floor(left/16)*16;x<left+w;x+=16)for(let y=Math.floor(top/16)*16;y<top+h;y+=16){
+      if(x<120||x>2280||y<120||y>2280)tile(c,"water",x,y);
+    }
+  }
   for(const ring of districts){
     path(ring);c.closePath();c.strokeStyle="#eac481";c.lineWidth=11;c.stroke();
   }
@@ -58,7 +66,18 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
   });
   for(let x=Math.max(48,Math.floor(left/16)*16);x<Math.min(left+w,size-48);x+=16)
     for(let y=Math.max(48,Math.floor(top/16)*16);y<Math.min(top+h,size-48);y+=16) {
+      if(library && (x<120||x>2280||y<120||y>2280))continue;
       const i=(x*13+y*29+x*y/16)%137;
+      if(library){
+        const region=regionIndex(x,y);
+        c.globalAlpha=0.12;
+        tile(c,region===2||region===5?"gravel":region>=6?"earth":"grass",x,y);
+        c.globalAlpha=0.8;
+        if(i%4===0)tile(c,region===2||region===8?"rubble":i%7?"weed":"flowers",x+i%5,y,10,10);
+        else if(i%29===0)tile(c,"debris",x,y,10,10);
+        c.globalAlpha=1;
+        continue;
+      }
       box(x+i%10,y+i%13,4,2,i%3?"#163f3828":"#fffbc74a");
       box(x+5,y+7,2,2,i%7?"#ffd18e55":"#fff1a6");
       box(x+7,y+6,2,3,"#25452c44");
@@ -74,6 +93,57 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     for(const line of ways){path(line);c.stroke();}
   }
   c.setLineDash([]);
+  if(library){
+    for(const line of ways)for(let j=1;j<line.length;j+=4){
+      const point=line[j];
+      if(!visible(point))continue;
+      const x=point.x-8,y=point.y-8;
+      c.save();c.globalAlpha=0.34;
+      if(j%13===1)tile(c,"crosswalk",x,y);else if(j%7===0)tile(c,"cracks",x,y);else if(j%3===0)tile(c,"debris",x,y,8,8);
+      c.restore();
+    }
+  }
+  function figure(a:Point,coat:string,skin:string,flash:boolean,team?:Actor) {
+    const low=a===p && run.crouch;
+    const x=Math.round(a.x), y=Math.round(a.y)+(low?3:0),step=a===p&&!run.moving?0:Math.floor(run.elapsed*(low?4:8))%2;
+    box(x-6,y,13,2,"#26353088");
+    const actor=team && camp.people.find(s=>s.id===team.id);
+    if(library && actor){
+      c.save();
+      if(flash)c.filter="brightness(2)";
+      citizen(c,actor,x,y,step);
+      c.restore();
+    }else{
+    box(x-4,y-5,3,6-step,ink);box(x+2,y-5,3,5+step,ink);
+    const person=team && camp.people.find(s=>s.id===team.id);
+    const style=person && look(person);
+    if(style){coat=style.coat;skin=style.skin;}
+    block(x-5,y-12,11,9,flash?"white":coat);
+    block(x-6,y-19+step,13,10,skin);
+    box(x-5,y-20+step,11,4,ink);
+    box(x-4,y-20+step,9,2,coat);
+    box(x-3,y-14+step,2,2,ink);box(x+2,y-14+step,2,2,ink);
+    if(style){
+      box(x-5,y-19+step,11,3,style.hair);
+      if(style.style===0) box(x-5,y-17+step,4,3,style.hair);
+      if(style.style===1) for(const d of [-6,5]) box(x+d,y-17+step,2,9,style.hair);
+      if(style.style===2) box(x-4,y-12+step,9,2,style.hair);
+      if(style.style===3){box(x-5,y-21+step,11,4,"#d39141");box(x-8,y-18+step,17,2,gold);}
+      if(person?.specialty==="Medic"){box(x-2,y-7,5,1,"#be4545");box(x,y-9,1,5,"#be4545");}
+    }
+    }
+    if(a===p && run.kit.shield) {box(x-8,y-8,2,6,"#89fff4");box(x+7,y-8,2,6,"#89fff4");}
+    if(a===p && !library) { const side=Math.cos(run.facing)>0?-7:4; block(x+side,y-12,5,run.kit.bag?12:9,run.kit.bag?"#3f875a":"#a5744d"); }
+    if(team) {
+      const glow=gear[team===p?run.weapon:0].color;
+      if(!run.inBase){box(x+6,y-10,4,6,ink);box(x+7,y-12,2,6,glow);}
+      box(x-8,y-25,16,3,ink);box(x-7,y-24,Math.ceil(team.hp*0.14),1,team===p?gold:"#76f3ee");
+    }
+  }
+  if(library){
+    scenery(c,run,visible,a=>figure(a,"","",a.hurt>0.7,a),label);
+    box(left,top,w+1,h+1,"#11152724");
+  }else{
   for(const s of sites) {
     if(!visible(s)) continue;
     const {x,y}=s;
@@ -251,35 +321,6 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
     for(const dy of [-7,5]) box(14,dy,3,3,gold);
     c.restore();
   }
-  function figure(a:Point,coat:string,skin:string,flash:boolean,team?:Actor) {
-    const low=a===p && run.crouch;
-    const x=Math.round(a.x), y=Math.round(a.y)+(low?3:0),step=a===p&&!run.moving?0:Math.floor(run.elapsed*(low?4:8))%2;
-    box(x-6,y,13,2,"#26353088");
-    box(x-4,y-5,3,6-step,ink);box(x+2,y-5,3,5+step,ink);
-    const person=team && camp.people.find(s=>s.id===team.id);
-    const style=person && look(person);
-    if(style){coat=style.coat;skin=style.skin;}
-    block(x-5,y-12,11,9,flash?"white":coat);
-    block(x-6,y-19+step,13,10,skin);
-    box(x-5,y-20+step,11,4,ink);
-    box(x-4,y-20+step,9,2,coat);
-    box(x-3,y-14+step,2,2,ink);box(x+2,y-14+step,2,2,ink);
-    if(style){
-      box(x-5,y-19+step,11,3,style.hair);
-      if(style.style===0) box(x-5,y-17+step,4,3,style.hair);
-      if(style.style===1) for(const d of [-6,5]) box(x+d,y-17+step,2,9,style.hair);
-      if(style.style===2) box(x-4,y-12+step,9,2,style.hair);
-      if(style.style===3){box(x-5,y-21+step,11,4,"#d39141");box(x-8,y-18+step,17,2,gold);}
-      if(person?.specialty==="Medic"){box(x-2,y-7,5,1,"#be4545");box(x,y-9,1,5,"#be4545");}
-    }
-    if(a===p && run.kit.shield) {box(x-8,y-8,2,6,"#89fff4");box(x+7,y-8,2,6,"#89fff4");}
-    if(a===p) { const side=Math.cos(run.facing)>0?-7:4; block(x+side,y-12,5,run.kit.bag?12:9,run.kit.bag?"#3f875a":"#a5744d"); }
-    if(team) {
-      const glow=gear[team===p?run.weapon:0].color;
-      box(x+6,y-10,4,6,ink);box(x+7,y-12,2,6,glow);
-      box(x-8,y-25,16,3,ink);box(x-7,y-24,Math.ceil(team.hp*0.14),1,team===p?gold:"#76f3ee");
-    }
-  }
   for(const e of run.enemies) if(e.hp && visible(e)) {
     if(e.brute) {
       c.save(); c.translate(e.x,e.y); c.scale(1.45,1.45);
@@ -289,6 +330,7 @@ export function drawField(c: CanvasRenderingContext2D, run:Run, camp:{slots:Slot
   }
   if(run.car<0 && run.buddy && run.buddy.hp) figure(run.buddy,"#22999a","#d2956b",run.buddy.hurt>0.7,run.buddy);
   if(run.car<0) figure(p,"#407ecc","#ffbf87",p.hurt>0.7,p);
+  }
   for(const fx of run.effects) {
     const t=1-fx.ttl/0.26, item=gear[fx.weapon];
     const {x}=fx, y=fx.y-9;

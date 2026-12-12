@@ -5,6 +5,8 @@ import {projects} from "../lib/campaign";
 const topics=[
   ["Your first day","Walk to a + plot in the upper row of Haven. Choose Build exterior, plant a Garden, then go back after construction and assign your founder (Farmers grow more). Check supplies by tapping the clock. A Water Collector and a staffed Watchtower help keep the camp running.",
    "Tap Travel or walk south between the indoor plots to the gate. Pick someone rested and take a companion. Search a gold crate, then follow the lodge heading home. At the gate use Return home to unload. Check Menu > Defense before 22:00."],
+  ["Resting and changing survivors","Assign a sleeper at Sleeping Quarters. If it is your active survivor, pick another awake crew member, wait while the clock runs or wake up. Travelers cannot join from bed."],
+  ["Restarting and erasing saves","Save a checkpoint from Menu first if you want to return. On the title screen, Manage saves lets you restart a single mode and keep checkpoints. Erase permanently deletes the selected saves on this device."],
   ["East Meadow and daily life","In Menu > Community, open East Meadow with two survivors and 40 materials. Sandbox opens it free. Follow the road east just below the lodge to find two outdoor plots and one indoor plot.",
     "Watch the crew gather for meals at 07:00, noon and 18:00. Evening chats end at 22:00. Guards keep watch at night. These routines do not interrupt production."],
   ["Friends, rivals and loyalty","At 18:00 two workers sharing a room can bond or clash. Keep at least 5 food and 5 water to avoid guaranteed arguments. Returning safely together after searching a site or defeating an enemy improves their bond.",

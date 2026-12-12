@@ -1,16 +1,13 @@
+import {outfit,registry} from "../lib/sprites";
 import {useState} from "react";
 import type {Survivor} from "../lib/types";
 import type {Campaign} from "../lib/campaign";
-import {look} from "../lib/look";
+
 
 export function Portrait({person}:{person:Survivor}){
-  const {coat,skin,hair,style}=look(person);
-  return <svg aria-hidden="true" className="inline-block align-middle" width="24" height="24" viewBox="0 0 16 16" shapeRendering="crispEdges">
-    <path fill={coat} d="M2 16v-4h12v4"/>
-    <path fill={skin} d="M3 3h10v9H3z"/>
-    <path fill={hair} d={["M2 6V2h2V1h9v4H6v1","M2 12V2h3V0h6v2h3v10h-2V6H9V4H4v8","M3 5V2h10v3M4 10h8v2H4","M2 12V3h11v2H4v7"][style]}/>
-    {style===3 && <path fill="#ffca60" d="M0 5V3h4V1h8v2h4v2"/>}
-    <path fill="#312031" d="M5 7h2v2H5zm5 0h2v2h-2z"/>
+  const [pack,x,y]=registry[outfit(person)];
+  return <svg aria-hidden="true" className="inline-block align-middle" width="24" height="24" viewBox={[x,y,16,16].join(" ")}>
+    <image href={"/art/"+pack+".png"} width="918" height="203" style={{imageRendering:"pixelated"}}/>
   </svg>
 }
 

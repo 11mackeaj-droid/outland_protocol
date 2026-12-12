@@ -145,12 +145,29 @@ export const terrainRoutes=routes.slice(0,highwayCount);
 sites.push({...home,y:home.y-50,kind:"Lodge",id:100,loot:"food"});
 export const gate = {...home,y:home.y+10};
 export const chest = (s:Site) => ({x:s.x+14,y:s.y+44});
+export type YardItem=Point & {kind:"mail"|"fence"|"wreck"|"bench"|"barrier"|"bin"|"lamp"|"hydrant"|"bush";rx:number;ry:number};
+export const yards=sites.map(s=>{
+  const objects:YardItem[]=[];
+  const place=(kind:YardItem["kind"],dx:number,dy:number,rx=6,ry=4)=>objects.push({kind,x:s.x+dx,y:s.y+dy,rx,ry});
+  if(s.id===100) return objects;
+  if(["House","Lodgehouse","Cabin","Farm","Barn"].includes(s.kind)){
+    place("mail",-15,54,4);
+    for(const side of [-1,1]) for(let i=0;i<2;i++)place("fence",side*(32+16*i),53,8,3);
+    place("bush",s.id%2?33:-33,35);
+  }else{
+    place(s.id%2?"bin":"hydrant",34,39);
+    place(s.id%3===1?"lamp":"bench",-32,40,7);
+    if(s.id%3!==0) place("wreck",35,68,14,7);
+    else place("barrier",-27,68,10);
+  }
+  return objects;
+});
 export function blocked(p: Point) {
   if(!onLand(p)) return true;
   const cell = Math.floor(p.x/240)+10*Math.floor(p.y/240);
   const inside = (s:Site)=>Math.abs(s.x-p.x)<42 && Math.abs(s.y-p.y)<28;
   const fence = Math.abs(Math.abs(p.x-home.x)-52)<7 && p.y>home.y-80 && p.y<home.y-4;
-  return fence || inside(sites[cell]) || inside(sites[100]) || trees.slice(cell*9,cell*9+9).some(t=>Math.abs(t.x-p.x)<8 && Math.abs(t.y-p.y)<6);
+  return fence || yards[cell].some(o=>Math.abs(p.x-o.x)<o.rx && Math.abs(p.y-o.y)<o.ry) || inside(sites[cell]) || inside(sites[100]) || trees.slice(cell*9,cell*9+9).some(t=>Math.abs(t.x-p.x)<8 && Math.abs(t.y-p.y)<6);
 }
 function move(p: Point,x:number,y:number,amount:number,r?:Run) {
   const scale = amount/Math.max(1,Math.hypot(x,y));

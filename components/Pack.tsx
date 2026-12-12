@@ -1,3 +1,4 @@
+import {registry} from "../lib/sprites";
 import { useState } from "react";
 import { gear, requiredRanks, unlockedGear } from "../lib/field";
 import type { Survivor, ResourceMap, ResourceKey } from "../lib/types";
@@ -8,7 +9,7 @@ type Props={
   equip:(id:number)=>void; children?:React.ReactNode;
   action:(key:ResourceKey)=>React.ReactNode;
 };
-const icons:Record<ResourceKey,string>={food:"M6 6h12v14H6zM8 3h8v3H8zM6 11h12v5H6z",medicine:"M3 6h18v15H3zM12 9v9M8 13h8M8 6V3h8v3",materials:"M3 4h18v16H3zM4 5l16 14M4 19L20 5",fuel:"M6 7h14v14H4V9zM9 7V3h9v4M8 11l8 7M16 11l-8 7",ammo:"M3 6h18v14H3zM3 10h18M9 10v3h6v-3"};
+const keys:ResourceKey[]=["food","medicine","materials","fuel","ammo"];
 export default function Pack({person,sandbox,goods,capacity,weapon,integrity,equip,action,children}:Props){
   const [key,pick]=useState<ResourceKey>("food");
   const allowed=unlockedGear(person,sandbox);
@@ -19,8 +20,8 @@ export default function Pack({person,sandbox,goods,capacity,weapon,integrity,equ
     <div className="kit-meter"><b>Supplies</b><span>{used} / {capacity}</span></div>
     <progress value={used} max={capacity}/>
     <div className="kit-slots">
-      {(Object.keys(icons) as ResourceKey[]).map(k=><button key={k} aria-pressed={key===k} onClick={()=>pick(k)}>
-        <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><path d={icons[k]}/></svg>
+      {keys.map(k=><button key={k} aria-pressed={key===k} onClick={()=>pick(k)}>
+        <span aria-hidden style={{display:"inline-block",width:16,height:16,imageRendering:"pixelated",backgroundImage:"url(/art/"+registry[k][0]+".png)",backgroundPosition:"-"+registry[k][1]+"px -"+registry[k][2]+"px"}}/>
         {k==="materials"?"Mats":k==="medicine"?"Meds":k}<b>{goods[k]}</b>
       </button>)}
     </div>
