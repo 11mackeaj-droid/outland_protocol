@@ -1,3 +1,4 @@
+import type { Run } from "./field";
 import type { BasePath, MapMission, Mission, ResourceMap, Slot, Survivor } from "./types";
 
 export const projects = [
@@ -9,6 +10,7 @@ export const projects = [
 ];
 
 export type Campaign = {
+  run?: Run | null;
   slots: Slot[];
   survivors: Survivor[];
   minutes: number;

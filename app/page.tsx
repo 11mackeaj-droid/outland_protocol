@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import Expedition, { Departure } from "../components/Expedition";
+import { newRun, type Run } from "../lib/field";
 import Perimeter from "../components/Perimeter";
 import { autoKey, checkpointKey, projects, readCampaign, type Campaign } from "../lib/campaign";
 import { getActiveSlotWorker, specialtyBonus } from "../lib/gameLogic";
@@ -53,6 +55,7 @@ export default function Home() {
 }
 
 function Game({ save, blocked, restore }: { save: Campaign | null; blocked: boolean; restore: (save: Campaign) => void }) {
+  const [run, setRun] = useState<Run | null>(save?.run ?? null);
   const [research, setResearch] = useState(save?.research ?? 0);
   const [unlocked, setUnlocked] = useState<string[]>(save?.unlocked ?? []);
   const [saveError, setSaveError] = useState(blocked);
@@ -75,9 +78,9 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
 
   const campaign = useMemo(() => ({
     slots, survivors, minutes, missions, barricade, wallIntegrity, baseLevel, basePath,
-    resources, availableMissions, log, research, unlocked,
+    resources, availableMissions, log, research, unlocked, run,
   }), [slots, survivors, minutes, missions, barricade, wallIntegrity, baseLevel, basePath,
-    resources, availableMissions, log, research, unlocked]);
+    resources, availableMissions, log, research, unlocked, run]);
 
   useEffect(() => {
     if (blocked) return;
@@ -254,10 +257,10 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
   });
 
   useEffect(() => {
-    if (!speed) return;
+    if (!speed || run) return;
     const interval = setInterval(() => tick(Math.random), 1500 / speed);
     return () => clearInterval(interval);
-  }, [speed]);
+  }, [speed, run]);
 
   function buildInSlot(building: Building) {
     if ((building.research && !unlocked.includes(building.research)) || !selectedSlot || selectedSlot.type === "permanent" || building.type !== selectedSlot.type || !canAffordBuilding(resources, building)) return;
@@ -327,6 +330,32 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
     addEvent(`${time} — ${survivor.name} departed for ${location.name}.`, "info");
   }
 
+  function returnHome(trip: Run, rescue: boolean) {
+    setRun(null);
+    setActiveTab("shelter");
+    setSpeed(0);
+    const haul = Object.values(trip.bag).reduce((sum, value) => sum + value, 0);
+    if (!rescue) {
+      setResources(prev => {
+        const next = { ...prev };
+        for (const key of Object.keys(next) as ResourceKey[]) next[key] += trip.bag[key];
+        return clampResources(next, storageCaps);
+      });
+    }
+    setSurvivors(prev => prev.map(s => {
+      const actor = [trip.player, trip.buddy].find(a => a?.id === s.id);
+      if (!actor) return s;
+      return {
+        ...s, health: Math.max(15, actor.hp - (rescue ? 15 : 0)),
+        stamina: actor.stamina, experience: s.experience + trip.kills + (rescue ? 0 : trip.searched.length * 2),
+      };
+    }));
+    addEvent(time + (rescue ? " - Rescued. Supplies lost." : " - Returned with " + haul + " supplies before storage limits.") +
+      " " + trip.kills + " zombies defeated.", rescue ? "warning" : "success");
+  }
+
+  if (run) return <Expedition initial={run} people={survivors} save={setRun} finish={returnHome} />;
+
   return (
     <main className="game-shell flex h-dvh flex-col bg-[#202932] text-zinc-100">
       <header className="mx-auto flex w-full max-w-2xl items-center justify-between px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.6rem)]">
@@ -353,7 +382,12 @@ function Game({ save, blocked, restore }: { save: Campaign | null; blocked: bool
       <BottomNav activeTab={activeTab} onTabChange={setActiveTab} open={setPanel} />
       <EventToasts toasts={toasts} />
       <SideDrawer title={panel ?? ""} open={!!panel} onClose={() => setPanel(null)}>
+        {panel === "Explore" && <Departure people={survivors} start={(player, buddy) => {
+          setPanel(null);
+          setRun(newRun(player, buddy));
+        }} />}
         {panel === "Menu" && <div className="space-y-4">
+          <button className="action" onClick={() => setPanel("Research")}>Research / {research} RP</button>
           <button className="action" onClick={() => setPanel("Log")}>Event log</button>
           <button className="action" onClick={() => setPanel("Supplies")}>Supply details</button>
           <button className="action" onClick={() => setPanel("Defense")}>Manage defense</button>

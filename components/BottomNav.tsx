@@ -1,11 +1,11 @@
 export type MainTab = "shelter" | "map";
-export type Panel = "People" | "Research" | "Menu" | "Log" | "Defense" | "Supplies";
+export type Panel = "Explore" | "People" | "Research" | "Menu" | "Log" | "Defense" | "Supplies";
 
 const tabs = [
   ["shelter", "Shelter", "M3 11L12 3L21 11V21H15V14H9V21H3Z"],
   ["map", "Map", "M3 6L9 3L15 6L21 3V18L15 21L9 18L3 21ZM9 3V18M15 6V21"],
   ["People", "People", "M15 21V18Q15 14 9 14T3 18V21M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M17 4Q23 7 17 11M18 15Q22 16 21 21"],
-  ["Research", "Research", "M8 3H16M10 3V10L3 21H21L14 10V3M7 15H17"],
+  ["Explore", "Explore", "M12 2L21 21L12 16L3 21Z"],
   ["Menu", "Menu", "M3 6H21M3 12H21M3 18H21"],
 ] as const;
 

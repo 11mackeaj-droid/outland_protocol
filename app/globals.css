@@ -96,3 +96,20 @@ button:focus-visible, summary:focus-visible { outline:2px solid #ffcf77; outline
 .game-shell .action { background:#54382e; border:2px solid #bc7d46; }
 .game-shell .shadow-2xl.bg-zinc-950 { background:#222631; border:3px solid #c2884e; border-radius:4px; }
 .game-shell .text-zinc-500 {color:#b4b4b8;}
+
+.field { position:relative; height:100dvh; width:100%; overflow:hidden; touch-action:none; user-select:none; -webkit-touch-callout:none; color:#fff1ce; font:bold 14px/1.45 monospace; }
+.field canvas { width:100%; height:100%; image-rendering:pixelated; }
+.field button,.field-top>div,.field-note { background:#281f2aee; border:2px solid #cf9758; padding:9px 12px; border-radius:6px; box-shadow:0 3px #29192b80; }
+.field button { touch-action:none; min-height:44px; }
+.field button:active { color:#241c23; background:#ffce6c; }
+.field-top { position:absolute; top:calc(10px + env(safe-area-inset-top)); left:10px; right:10px; display:flex; align-items:start; gap:6px; font-size:12px; }
+.field-top>div { margin-right:auto; }
+.field-note { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(136px + env(safe-area-inset-bottom)); width:max-content; max-width:94%; text-align:center; font-size:12px; pointer-events:none; }
+.stick,.field-actions { position:absolute; bottom:calc(20px + env(safe-area-inset-bottom)); touch-action:none; }
+.stick { left:18px; width:102px; height:102px; border:3px solid #fff2c793; border-radius:50%; background:#261b2791; display:grid; place-items:center; }
+.stick i { width:42px; height:42px; background:#ffda8e; border-radius:50%; transform:translate(var(--dx,0px),var(--dy,0px)); box-shadow:0 4px #69372c; }
+.field-actions { right:14px; display:grid; grid-template-columns:auto auto; gap:8px; }
+.field-actions button { min-height:55px; }
+.field-actions .field-use { grid-column:span 2; background:#ffdd89; color:#362432; min-height:44px; }
+@media (pointer:fine) { .field-note { bottom:20px; } .stick { opacity:.5; } }
+@media (max-height:480px) { .field-note { bottom:6px; font-size:10px; max-width:40%; } .field-top>div {padding:3px 6px;} }
